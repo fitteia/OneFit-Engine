@@ -102,21 +102,41 @@ relying on them.
 
 ## Filtering data rows
 
-`--fit-if='CONDITION,STEP'` keeps, in each imported block, only the data rows
-for which CONDITION holds, taking every STEP-th of them; `--plot-if` does the
-same for the plots. CONDITION uses the row's columns `c1` (x), `c2` (y) and
-`c3` (error) with arithmetic, comparisons and `and`/`or`/`not` (or
-`&&`/`||`/`!`):
+`--fit-if='CONDITION[,STEP]'` keeps, in each block, only the data rows for
+which CONDITION holds, taking every STEP-th of them (STEP defaults to 1);
+`--plot-if` does the same for the plots. CONDITION uses the row's columns
+`c1` (x), `c2` (y) and `c3` (error) with arithmetic (`+ - * / % **`),
+comparisons, `and`/`or`/`not` (or `&&`/`||`/`!`) and the functions `abs`,
+`int` (truncates), `sqrt`, `log` (natural), `log10`, `exp`, `sin`, `cos` and
+`atan2(y, x)`:
 
 ```bash
-onefite fit MODEL C12-60.zip --fit-if='c1>0.001 and c1<1,1'
+onefite fit MODEL C12-60.zip --fit-if='c1>0.001 and c1<1'
+onefite fit MODEL data.sdf --fit-if='log10(c1)>-2,2'
 ```
 
-The STEP is required - without `,STEP` the condition is ignored. These
-options apply to the Stelar HDF5/SDF and IST-FFC imports, which write the
-condition into each block's header (`# fit if CONDITION, STEP`); a block in
-OneFit's own text format can carry that header line itself. To choose whole
-blocks, use `--selected-dataset` (see [fitting](fitting.md#selecting-data-blocks)).
+A fit of data files writes the condition into the header of each block it
+imports (`# fit if CONDITION`): OneFit's own `# DATA` files, the Stelar
+HDF5/SDF and IST-FFC imports (an ordinary column file gets none). A block can
+also carry that line itself. `log` of a number up to 0 and `sqrt` of a
+negative one stop the fit with an error, as in Perl; a step that is not a
+whole number of at least 1 makes the block ignore its condition, with a
+warning.
+
+Re-fitting a saved fit (`onefite fit ENGINE.json|.sav`), the value may start
+with the blocks it is for, in `--selected-dataset`'s syntax, then `:`:
+
+```bash
+onefite fit run.json --fit-if='c1<5'                 # every block
+onefite fit run.json --fit-if='#1-#3,T300:c1<5,1'    # those blocks
+onefite fit run.json --fit-if='T300:'                # T300: no condition
+```
+
+A block that already has a condition of its own keeps it, with a warning
+naming it, unless the list names that block: naming it replaces the
+condition, and a name with no condition after the `:` removes it. To choose
+which blocks are fitted at all, use `--selected-dataset` (see
+[fitting](fitting.md#selecting-data-blocks)).
 
 ## Format safety
 

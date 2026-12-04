@@ -45,7 +45,7 @@ grammar ConditionGrammar {
     rule unary-expression { [ <unary-op> ]* <pow-expression> }
     rule pow-expression { <primary> [ <pow-op> <unary-expression> ]? }
     rule primary     { <number> | <variable> | <function-call> | '(' <expression> ')' }
-    rule function-call { <function-name> '(' <expression> ')' }
+    rule function-call { <function-name> '(' [ <expression> ]+ % ',' ')' }
 
     token or-op         { 'or'  <!before <[\w]>> | '||' }
     token and-op        { 'and' <!before <[\w]>> | '&&' }
@@ -55,15 +55,14 @@ grammar ConditionGrammar {
     token mul-op        { '*' <!before '*'> | '/' | '%' }
     token unary-op      { <[+\-]> }
     token pow-op        { '**' }
-    # Real onefite's own condition mechanism is literally Perl `eval()`,
-    # so `abs(...)` is a real, legal expression there - not part of
-    # onefite-native's own rust/grammar/src/condition.rs (which supports
-    # no function calls at all), added here as a deliberate, small
-    # extension beyond that reference scope. Kept as one named
-    # alternative (rather than a generic identifier-plus-args rule) so
-    # an unrecognized function name fails to parse cleanly instead of
-    # silently matching as something else.
-    token function-name { 'abs' }
+    # Perl's numeric built-ins, as conditions had them while they were a
+    # Perl eval() (before 0.9.166, which dropped Inline::Perl5 for
+    # portability), plus log10 - restored 2026-12-04 in both engines
+    # (onefite-native's rust/grammar/src/condition.rs is the Go twin): abs,
+    # int (truncates toward zero), sqrt, log (natural), log10, exp, sin,
+    # cos and atan2(y, x). One named list, so an unknown function name
+    # fails to parse cleanly instead of matching as something else.
+    token function-name { [ 'abs' | 'int' | 'sqrt' | 'log10' | 'log' | 'exp' | 'sin' | 'cos' | 'atan2' ] <!before <[\w]>> }
     token variable      { 'c' <[1..3]> <!before <[\w]>> }
     token number        { [ \d+ [ '.' \d* ]? | '.' \d+ ] [ <[eE]> <[+\-]>? \d+ ]? }
 }
@@ -87,10 +86,23 @@ class ConditionActions {
 
     method function-call($/) {
         my $name = $<function-name>.Str;
-        my $arg = $<expression>.made;
+        my @args = $<expression>.map(*.made);
+        my $arity = $name eq 'atan2' ?? 2 !! 1;
+        die "$name takes $arity argument{ $arity == 1 ?? '' !! 's' }, got { +@args }" unless @args == $arity;
+        my $arg = @args[0];
         make -> %columns {
+            my $x = $arg(%columns);
             given $name {
-                when 'abs' { abs($arg(%columns)) }
+                when 'abs'   { abs($x) }
+                when 'int'   { $x.truncate }
+                # as Perl: no log of a number <= 0, no sqrt of a negative one
+                when 'sqrt'  { die "can't take sqrt of $x" if $x < 0; sqrt($x) }
+                when 'log'   { die "can't take log of $x" if $x <= 0; log($x) }
+                when 'log10' { die "can't take log10 of $x" if $x <= 0; log10($x) }
+                when 'exp'   { exp($x) }
+                when 'sin'   { sin($x) }
+                when 'cos'   { cos($x) }
+                when 'atan2' { atan2($x, @args[1](%columns)) }
             }
         };
     }
@@ -282,4 +294,33 @@ sub compile-condition(Str:D $source --> CompiledCondition:D) is export {
     my $match = ConditionGrammar.parse($condition, :actions(ConditionActions.new));
     X::OneFit::Condition.new(:$condition).throw unless $match;
     CompiledCondition.new(:source($condition), :evaluator($match.made));
+}
+
+# split-condition: a --fit-if/--plot-if value, "CONDITION,STEP" or just
+# "CONDITION", into (condition, step). The step follows the last comma
+# outside parentheses (so "atan2(c1,c2)<1,2" has the step 2); with no such
+# comma the step is 1 (user's decision, 2026-12-04, both engines: a
+# missing step used to make the condition be ignored). A step that is not
+# a whole number of at least 1, or an empty condition, dies - the block
+# reader then warns and keeps every row. Twin of condition.rs's parse_raw.
+sub split-condition(Str:D $raw --> List:D) is export {
+    my $depth = 0;
+    my $comma;
+    for $raw.comb.kv -> $i, $c {
+        if    $c eq '(' { $depth++ }
+        elsif $c eq ')' { $depth-- }
+        elsif $c eq ',' && $depth == 0 { $comma = $i }
+    }
+    my ($condition, $step);
+    if $comma.defined {
+        my $s = $raw.substr($comma + 1).trim;
+        die "expected a whole-number step after the last ',', got '$s' in '$raw'" unless $s ~~ /^ \d+ $/;
+        ($condition, $step) = $raw.substr(0, $comma).trim, +$s;
+    }
+    else {
+        ($condition, $step) = $raw.trim, 1;
+    }
+    die "empty condition in '$raw'" unless $condition.chars;
+    die "step must be at least 1 (0 would never advance past row 0) in '$raw'" if $step < 1;
+    ($condition, $step)
 }

@@ -188,6 +188,61 @@ class Engine is export {
 		($first, $last)
 	 }
 	
+	# A resumed fit's --fit-if (keyword "fit") or --plot-if ("plot"),
+	# [BLOCKS:]CONDITION[,STEP] (user's decisions, 2026-12-04): BLOCKS,
+	# before the first ':', picks blocks with --selected-dataset's syntax
+	# (TAGs, #N, #N-#M), every block without it; a block with its own
+	# "# KEYWORD if" line keeps it, with a warning, unless BLOCKS names it
+	# (naming replaces); an empty CONDITION removes the named blocks' line.
+	# The line goes right after the block's "# DATA" line. Changes Dados and
+	# returns the warnings. Twin of onefite-native's setDadosCondition.
+	method set-condition (Str:D $keyword, Str:D $value --> List) {
+		my ($selector, $condition) = $value.contains(':')
+			?? $value.split(':', 2).map(*.trim).List !! ('', $value.trim);
+		my @lines = (%!engine<Dados> // '').split("\n");
+		my @starts = @lines.grep({ $_ ~~ /^ \s* '#' \s* DATA <|w> / }, :k);
+		return () unless @starts;
+		my $directive = rx/^ \s* '#' \s* $keyword \s+ if [ \s | $ ] /;
+		my @out = @lines[^@starts[0]];
+		my @warnings;
+		my $matched = 0;
+		for @starts.kv -> $k, $start {
+			my @block = @lines[$start ..^ (@starts[$k + 1] // @lines.elems)];
+			my $tag-line = @block[1..*].first({ .contains('TAG') && .contains('=') });
+			my $tag = $tag-line.defined ?? $tag-line.split('=', 2)[1].trim !! '';
+			if $selector.chars && !selected-match($selector, $tag, $k + 1) {
+				@out.append: @block;
+				next;
+			}
+			$matched++;
+			my $own = @block.grep($directive).tail;
+			if $own.defined && !$selector.chars {
+				my $name = $tag.chars ?? $tag !! "#{ $k + 1 }";
+				@warnings.push: "     onefite warning: block $name keeps its own \"{ $own.trim }\" (name it to replace it: --{ $keyword }-if='{ $name }:CONDITION')";
+				@out.append: @block;
+				next;
+			}
+			@out.push: @block[0];
+			@out.push: "# $keyword if $condition" if $condition.chars;
+			@out.append: @block[1..*].grep({ $_ !~~ $directive });
+		}
+		@warnings.push: "     onefite warning: --{ $keyword }-if: no block matches \"$selector\"" if $selector.chars && !$matched;
+		%!engine<Dados> = @out.join("\n");
+		@warnings.List
+	}
+
+	# --selected-dataset's matching: a comma-separated list of TAGs and
+	# one-based #N / #N-#M selectors
+	sub selected-match(Str:D $selector, Str:D $tag, Int:D $ordinal --> Bool) {
+		for $selector.split(',').map(*.trim).grep(*.chars) -> $s {
+			return True if $s eq $tag;
+			with selected-ordinal-range($s) -> ($first, $last) {
+				return True if $first <= $ordinal <= $last;
+			}
+		}
+		False
+	}
+
 	method add-to-hash (*%h) { %!engine{ %h.keys } = %h.values } 
 
     multi method fit-methods () { $!fit-methods }

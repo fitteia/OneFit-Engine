@@ -29,6 +29,16 @@ class Block is export {
     has $.chi2 is rw;
     
     method path ($folder) { $!path = $folder; self }
+
+    # A block's "# KEYWORD if CONDITION[,STEP]" line as (condition, step),
+    # or Nil (with a warning unless quiet) when it is malformed
+    method !condition-line (Str $line, Str $keyword, Bool :$quiet --> List) {
+		my $raw = $line ~~ /'#' <ws> $keyword <ws> if $<r>=(.*)/ ?? ~$<r> !! '';
+		my $parts = try split-condition($raw);
+		return $parts if $parts.defined;
+		note "     onefite warning: ignoring \"{ $line.trim }\": { $!.message }" unless $quiet;
+		Nil
+    }
     
     method read (Str $txt,
 		 Bool :$fit,
@@ -70,28 +80,20 @@ class Block is export {
 			$!Graph.Yaxis.grid: set => ($ygrid.defined) ?? "on" !! "off" 
 	    }
 	    elsif $line.contains(/fit <ws> if/) {
-			# "# fit if CONDITION, STEP"; without the step the condition is
-			# ignored (docs/data-formats.md) - it used to leave the condition
-			# empty, and the fit died later ("compile.log" missing)
-			if $line ~~ /'#' <ws> fit <ws> if $<c>=(<-[,]>+) <ws> ',' <ws> $<s>=(\d+)/ {
-				# A step of 0 never advanced select's loop (it hung): a step
-				# below 1 means every row, as 1.
-				$!fstep = (($<s> // 1).Int, 1).max;
-				$!fcond = $<c>.Str.trim;
-				$!fcondition = compile-condition($!fcond);
-			}
-			else {
-				note "     onefite warning: ignoring \"{ $line.trim }\": a fit condition needs CONDITION,STEP (e.g. c1<2,1)" unless $quiet;
+			# "# fit if CONDITION[,STEP]" (OneFit::Condition's
+			# split-condition: the step defaults to 1); a malformed one is
+			# ignored with a warning, every row kept
+			with self!condition-line($line, 'fit', :$quiet) -> ($c, $s) {
+				$!fstep = $s;
+				$!fcond = $c;
+				$!fcondition = compile-condition($c);
 			}
 	    }
 	    elsif $line.contains(/plot <ws> if/) {
-			if $line ~~ /'#' <ws> plot <ws> if $<c>=(<-[,]>+) <ws> ',' <ws> $<s>=(\d+)/ {
-				$!pstep = (($<s> // 1).Int, 1).max; # as fstep
-				$!pcond = $<c>.Str.trim;
-				$!pcondition = compile-condition($!pcond);
-			}
-			else {
-				note "     onefite warning: ignoring \"{ $line.trim }\": a plot condition needs CONDITION,STEP (e.g. c1<2,1)" unless $quiet;
+			with self!condition-line($line, 'plot', :$quiet) -> ($c, $s) {
+				$!pstep = $s;
+				$!pcond = $c;
+				$!pcondition = compile-condition($c);
 			}
 	    }
 	    else {

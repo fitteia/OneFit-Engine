@@ -1,7 +1,7 @@
 use Test;
 use OneFit::Condition;
 
-plan 34;
+plan 52;
 
 sub evaluates(Str:D $source, *@values --> Bool:D) {
     compile-condition($source).evaluate(
@@ -56,7 +56,34 @@ lives-ok {
 
 throws-like { evaluates('1 / c1 > 2', 0) }, Exception,
     'evaluated division by zero is reported';
-throws-like { compile-condition('sqrt(c1) > 0') }, X::OneFit::Condition,
-    'unsupported function names are rejected';
+throws-like { compile-condition('foo(c1) > 0') }, X::OneFit::Condition,
+    'unknown function names are rejected';
+
+# Perl's numeric built-ins (the Perl eval had them; restored 2026-12-04),
+# plus log10 - the same set and results as onefite-native's condition.rs
+ok evaluates('log10(c1) == 2', 100), 'log10';
+ok evaluates('abs(log(c1) - 4.605170186) < 1e-8', 100), 'natural log';
+ok evaluates('sqrt(c1) == 10 and exp(c2) == 1', 100, 0), 'sqrt and exp';
+ok evaluates('int(c1) == -2', -2.5), 'int truncates toward zero, as Perl';
+ok evaluates('sin(c1) == 0 && cos(c1) == 1', 0), 'sin and cos';
+ok evaluates('abs(atan2(1, 1) * 4 - 3.14159265358979) < 1e-12'), 'atan2(y, x)';
+ok evaluates('log( c1 ) > 4 and c2 < 0', 100, -1), 'spaces inside a call';
+throws-like { evaluates('log(c1) > 0', 0) }, Exception, message => /"can't take log of 0"/,
+    'log of 0 is an error, as in Perl';
+throws-like { evaluates('sqrt(c1) > 0', -1) }, Exception, 'sqrt of a negative number is an error';
+throws-like { compile-condition('atan2(c1) > 0') }, Exception, message => /'atan2 takes 2'/,
+    'atan2 needs two arguments';
+nok evaluates('c1 > 0 and log(c1) > 0', 0), 'short-circuit protects a function from a bad argument';
+
+# split-condition: CONDITION[,STEP], the step after the last comma outside
+# parentheses, 1 by default
+is-deeply split-condition('c1<2'), ('c1<2', 1), 'no step: step 1';
+is-deeply split-condition(' c1>0 and c1<500 , 3 '), ('c1>0 and c1<500', 3), 'condition and step';
+is-deeply split-condition('atan2(c1,c2)<1,2'), ('atan2(c1,c2)<1', 2), "a function's comma is not the step's";
+is-deeply split-condition('atan2(c1, c2) < 1'), ('atan2(c1, c2) < 1', 1), '... nor without a step';
+throws-like { split-condition('c1<2,') }, Exception, 'an empty step is refused';
+throws-like { split-condition('c1<2,x') }, Exception, 'a step that is not a number is refused';
+throws-like { split-condition('c1<2,0') }, Exception, 'a step of 0 is refused';
+throws-like { split-condition(',1') }, Exception, 'an empty condition is refused';
 throws-like { compile-condition('c1 < c2 < c3') }, X::OneFit::Condition,
     'chained comparisons are rejected';

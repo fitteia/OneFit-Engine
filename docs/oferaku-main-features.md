@@ -161,10 +161,12 @@ existing default or saved Global/Individual mode.
 - **Selected data sets**: `--selected-dataset='20kHz_1,#1-#4,#7'` (also
   `--sds`) fits only those blocks. Select by TAG, by `#N` position, or by
   range.
-- `--fit-if='c1<0.1,1'` and `--plot-if` keep only the data rows that
+- `--fit-if='c1<0.1'` and `--plot-if` keep only the data rows that
   satisfy a condition on the row's columns (`c1` = x, `c2` = y, `c3` =
-  error), then a step (`,1` every row, `,2` every second). They apply to
-  Stelar and IST-FFC imports; `--selected-dataset` is what selects blocks.
+  error), with functions such as `log10(c1)`, then an optional step
+  (`,2` every second row; 1 by default). Re-fitting a .json/.sav,
+  `'#1-#3:c1<5'` gives it to some blocks only. See
+  [data formats](data-formats.md#filtering-data-rows).
 - **Quality options**:
   - `--remove-outliers` drops points (it needs the plots to inspect, so not
     with `--no-plot`);

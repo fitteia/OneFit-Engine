@@ -1,0 +1,43 @@
+use Test;
+use OneFit;
+
+# A re-fit's --fit-if/--plot-if, [BLOCKS:]CONDITION[,STEP], into the
+# engine's Dados (Engine.set-condition; user's decisions, 2026-12-04): a
+# block with its own condition keeps it, with a warning, unless BLOCKS
+# names it; "BLOCKS:" with no condition removes it. The same cases as
+# onefite-native's TestSetDadosCondition.
+my $dados = "\n# DATA T = 1 1\n# TAG = a\n# fit if c1<=5,1\n\n1 3 0.1\n2 5 0.1\n# DATA T = 2 1\n# TAG = b\n1 4 0.1\n# DATA T = 3 1\n# TAG = c\n1 4 0.1\n";
+sub apply(Str $keyword, Str $value) {
+    my $e = Engine.new;
+    $e.data($dados);
+    my @w = $e.set-condition($keyword, $value);
+    ($e.data, @w.join('|'));
+}
+
+plan 12;
+my ($d, $w) = apply('fit', 'log10(c1) < 1');
+is $d, "\n# DATA T = 1 1\n# TAG = a\n# fit if c1<=5,1\n\n1 3 0.1\n2 5 0.1\n# DATA T = 2 1\n# fit if log10(c1) < 1\n# TAG = b\n1 4 0.1\n# DATA T = 3 1\n# fit if log10(c1) < 1\n# TAG = c\n1 4 0.1\n", 'every block: those without a condition get it';
+is $w, q{     onefite warning: block a keeps its own "# fit if c1<=5,1" (name it to replace it: --fit-if='a:CONDITION')}, '... a block with its own keeps it, with a warning';
+
+($d, $w) = apply('fit', 'a,#3:c1<3,2');
+is $d, "\n# DATA T = 1 1\n# fit if c1<3,2\n# TAG = a\n\n1 3 0.1\n2 5 0.1\n# DATA T = 2 1\n# TAG = b\n1 4 0.1\n# DATA T = 3 1\n# fit if c1<3,2\n# TAG = c\n1 4 0.1\n", 'named by TAG and #N: replaced';
+is $w, '', '... no warning';
+
+($d, $w) = apply('fit', '#2-#3:c1<3');
+is $d, "\n# DATA T = 1 1\n# TAG = a\n# fit if c1<=5,1\n\n1 3 0.1\n2 5 0.1\n# DATA T = 2 1\n# fit if c1<3\n# TAG = b\n1 4 0.1\n# DATA T = 3 1\n# fit if c1<3\n# TAG = c\n1 4 0.1\n", 'a range';
+
+($d, $w) = apply('fit', '#1:');
+is $d, "\n# DATA T = 1 1\n# TAG = a\n\n1 3 0.1\n2 5 0.1\n# DATA T = 2 1\n# TAG = b\n1 4 0.1\n# DATA T = 3 1\n# TAG = c\n1 4 0.1\n", 'named with no condition: removed';
+is $w, '', '... no warning';
+
+($d, $w) = apply('fit', 'zz:c1<3');
+is $d, $dados, 'no block matches: unchanged';
+is $w, q{     onefite warning: --fit-if: no block matches "zz"}, '... with a warning';
+
+($d, $w) = apply('plot', '#2:c1>1,2');
+is $d, "\n# DATA T = 1 1\n# TAG = a\n# fit if c1<=5,1\n\n1 3 0.1\n2 5 0.1\n# DATA T = 2 1\n# plot if c1>1,2\n# TAG = b\n1 4 0.1\n# DATA T = 3 1\n# TAG = c\n1 4 0.1\n", 'plot if leaves fit if alone';
+
+my $e = Engine.new;
+$e.data("no blocks");
+is-deeply $e.set-condition('fit', 'c1<2'), (), 'no blocks: nothing to do';
+is $e.data, "no blocks", '... unchanged';
