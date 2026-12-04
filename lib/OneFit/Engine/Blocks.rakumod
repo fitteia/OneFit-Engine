@@ -157,6 +157,7 @@ class Block is export {
     }
    	
 	method prune( :@remove ) {
+		return self.prune-selected(:@remove) if self.has-condition;
 		my $npts-removed=0;
 		my @dataro;
 		if @remove.head.Num < 0 {
@@ -197,6 +198,59 @@ class Block is export {
 		$npts-removed;	
 	}
 
+	# prune for a block whose fit if or plot if leaves rows out (prune keeps
+	# its own code for every other block): the positions and residues still
+	# refer to the plotted rows, but the re-fit takes the FIT rows less the
+	# removed ones, so a row fit if left out never comes back, and the count
+	# returned is of removed rows the fit used. -N ranks only plotted fit
+	# rows and keeps their residues-file x y, as prune does. OFE-Go's
+	# Block::prune_selected does the same (audit 2026-12-04).
+	method prune-selected( :@remove ) {
+		my @fit = self.selection(:fit);
+		my @plot = self.selection(:plot);
+		my %in-fit = @fit.map(* => True);
+		my %removed;
+		my $npts-removed;
+		my @dataro;
+		my $error-one = -> $i { my @a = @!Data[$i].words; @a[2] = 1; @a.join(' ') };
+		if @remove.head.Num < 0 {
+			# the k-th residues row is the k-th plotted row
+			my @res = "$!path/fit-residues-{$!No+1}.res".IO.lines.grep(/^<![#]>/).grep({ .words.elems >= 2 });
+			my %xy;
+			my @cand = gather for @res.kv -> $k, $line {
+				next unless $k < @plot.elems && %in-fit{@plot[$k]};
+				my @a = $line.words;
+				%xy{@plot[$k]} = "@a[0] @a[1] 1";
+				take (@plot[$k], @a.tail.Numeric.abs);
+			}
+			@cand = @cand.sort(*[1]);
+			$npts-removed = min(@remove.head.Num.abs.Int, @cand.elems);
+			%removed{$_[0]} = True for @cand.tail($npts-removed);
+			@dataro = @fit.grep({ !%removed{$_} })
+				.map({ %xy{$_} // (@!Data[$_].words.head(2), 1).flat.join(' ') })
+				.sort(*.words.head.Numeric);
+			my $head = ($!T.words.elems>1) ?? ($!No+1).Str !! $!T.words[0];
+			"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ @dataro.join("\n");
+		}
+		else {
+			# prune's own splicing, over the plotted rows' indices
+			my @slots = (Any, |@plot);
+			my $spliced = 0;
+			for @remove {
+				@slots.splice( +.head - $spliced, +.tail ) if +.head - $spliced < @slots.elems;
+				$spliced += +.tail;
+			}
+			my %left = @slots.grep(*.defined).map(* => True);
+			%removed{$_} = True for @plot.grep({ !%left{$_} });
+			@dataro = @fit.grep({ !%removed{$_} }).map($error-one);
+			$npts-removed = @fit.grep({ %removed{$_} }).elems;
+			my $head = "$!path/data{$!No+1}.dat".IO.lines.head;
+			"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ @dataro.join("\n");
+		}
+		@!Export-data-removed-outliers = @dataro;
+		$npts-removed;
+	}
+
 	method set-data-err (
 			:$chi2 = $.chi2, 
 			:$ndf = self.fit-npts - 1 - self.parameters.free,
@@ -219,11 +273,17 @@ class Block is export {
 	method Graph () { $!Graph }
 
     method select (Bool :$fit, Bool :$plot) {
+	@!Export-data = @!Data[self.selection(:$fit, :$plot)];
+	self
+    }
+
+    # the indices into @!Data of the rows select exports (every row without
+    # a condition): prune maps the plotted rows back to @!Data with them
+    method selection (Bool :$fit, Bool :$plot) {
 	if ($fit and $!fcond.Bool) or ($plot and $!pcond.Bool) {
 	    my $condition = $fit ?? $!fcondition !! $!pcondition;
 	    my @selection = gather {
 		my $i=0;
-#		say self.No;
 		repeat while $i < @!Data.elems {
 		    my @columns = @!Data[$i].words;
 		    take $i if !$condition.defined || $condition.evaluate(
@@ -234,10 +294,15 @@ class Block is export {
 		    $i += ($fit and $!fcond.Bool) ?? $!fstep !! $!pstep;
 		}
 	    }
-	    @!Export-data = @!Data[@selection];
+	    return @selection;
 	}
-	else { @!Export-data = @!Data }
-	self
+	(^@!Data.elems).List
+    }
+
+    # whether a fit if or plot if leaves rows out ($!fcond and $!pcond
+    # default to 1, so their text can't say): prune-selected is for those
+    method has-condition () {
+	so self.selection(:fit).elems != @!Data.elems || self.selection(:plot).elems != @!Data.elems
     }
     
     method XYE () {

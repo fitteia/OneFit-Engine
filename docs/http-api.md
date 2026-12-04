@@ -165,13 +165,20 @@ curl http://127.0.0.1:8142/fit \
 | `R1`, `R2` | Import/quality controls |
 | `err` / `set-err` | Error expression |
 | `zone-window`, `gfilt` | Import controls |
-| `fit-if`, `plot-if` | Tag conditions |
+| `fit-if`, `plot-if` | Row conditions, `[BLOCKS:]CONDITION[,STEP]` (`c1`, `c2`, `c3`: x, y, error; STEP digits only); `BLOCKS:` for a saved fit |
 | `remove-outliers` | Outlier selection |
 | `reduced-chi2` | Error rescaling when `yes` or `1` |
 | `no-plot` / `np` | Skip plot/PDF generation when `yes` or `1` |
 | `print-cols` | Selected result columns |
 | `username` | Existing persistent work-directory parent; each request gets a unique retained child; not authentication |
 | `download` | Select response artifact |
+
+A saved fit (`.json`/`.sav`, no `function`) takes `fit-methods`, `Num`,
+`global`, `hybrid`, `individual`, `mpeg4`, the axis fields, `fit-if`,
+`plot-if`, `reduced-chi2`, `R2`, `print-cols`, `selected-dataset`,
+`no-plot` and the `#` overrides; the import fields (`R1`, `sef-R1-file`,
+`err`, `zone-window`, `gfilt`, `remove-outliers`, `SymbSize`) apply to raw
+data with a `function` only.
 
 Other CLI aliases (e.g. `pi` for `plot-if`, `sf` for `sef-R1-file`) are
 accepted by the current route code. A multipart field whose name begins
