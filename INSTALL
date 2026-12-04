@@ -41,8 +41,8 @@ multi MAIN (
    	Bool :$git = True, #= By default it runs git to pull the package for remote repository
    	Str  :m(:merge-with(:merge-from(:$merge-site)))='', #= if merge string then merge site branch (it it exits) into current branch
 	Bool :$man-page = True; #= Install man page
-	Bool :$plot-go = True, #= install plot-go, which draws the fit plots without Grace (Grace stays the fallback)
-	Bool :$grace is copy = False, #= also install Grace, with Ghostscript, ImageMagick and TeX for its PDFs: only for OFE_PLOTTER=grace or a plot-go older than v1.2.0-pre4 (implied by --/plot-go)
+	Bool :$plot-go = True, #= install OFE-Plot (plot-go), which draws the fit plots without Grace (Grace stays the fallback)
+	Bool :$grace is copy = False, #= also install Grace, with Ghostscript, ImageMagick and TeX for its PDFs: only for OFE_PLOTTER=grace or an OFE-Plot older than v1.2.0-pre4 (implied by --/plot-go)
 	Bool :$macos is copy = False, #= Flag for a MacOS Install ( --/test --/post-test --/web-server --/system-daemon --/dpkg )
 	Int  :$minuit = 1000, #= Minuit maximum number of parameters: default=1000
 	Str  :$enable-extensions = '', #= older spelling: bare = install florence; =http|ssh also picks how registry repositories are reached; =false = --/default-extensions

@@ -32,8 +32,8 @@ The macOS installer mode disables Debian package handling, systemd,
 web-server setup, and both the ordinary and post-install test suites. It
 installs required Homebrew tools such as HDF5, Poppler and FFmpeg when
 missing, and Grace with Ghostscript, ImageMagick and TeX with `--grace`
-(plot-go draws every plot and writes its PDFs itself). It also installs the URW base-35
-fonts plot-go draws text with (Homebrew's `font-urw-base35` cask) unless
+(OFE-Plot (`plot-go`) draws every plot and writes its PDFs itself). It also installs the URW base-35
+fonts OFE-Plot draws text with (Homebrew's `font-urw-base35` cask) unless
 they are already there - the onefite-go Homebrew formula installs them too.
 
 Verify executable discovery:

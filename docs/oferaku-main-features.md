@@ -221,8 +221,8 @@ part (`.json`, `...json`, `--zip-to=..`) is refused before anything is removed.
 
 ### Plots and SCAN
 
-- The plots are drawn by plot-go (Grace's project format without Grace;
-  Grace where plot-go is not installed): one `fit-curves-N.pdf` per block,
+- The plots are drawn by OFE-Plot (Grace's project format without Grace;
+  Grace where OFE-Plot (`plot-go`) is not installed): one `fit-curves-N.pdf` per block,
   combined into `All.pdf`.
 - `--mp4` also makes `All.mp4`.
 - `--logx`, `--logy`, `--autox`, `--autoy` and `--Num` control how the plots
@@ -282,7 +282,7 @@ part (`.json`, `...json`, `--zip-to=..`) is refused before anything is removed.
   - local C model libraries add model functions;
   - extensions such as Florence add model functions, and `./INSTALL` or
     `upgrade --extension=...` installs them.
-- **Plots** are drawn by plot-go, or by Grace where plot-go is not
+- **Plots** are drawn by OFE-Plot, or by Grace where OFE-Plot is not
   installed; `OFE_PLOTTER=grace` forces Grace. OFE-GUI's **Figures** opens
   them for editing: layouts, overlays, and export to PDF, EPS, SVG, PNG and
   TIFF (see the OFE-GUI guide).

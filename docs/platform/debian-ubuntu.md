@@ -78,8 +78,8 @@ The installer provisions compilers, the URW base-35 fonts
 (`fonts-urw-base35`, embedded in the plots' PDFs), Poppler, HDF5 tools,
 FFmpeg, and other dependencies. Grace, with Ghostscript, ImageMagick and
 TeX's font utilities for its PDFs, is installed only with `--grace`
-(plot-go draws every plot and writes its PDFs itself; Grace is for
-`OFE_PLOTTER=grace` and a plot-go older than v1.2.0-pre4); gnuplot
+(OFE-Plot (`plot-go`) draws every plot and writes its PDFs itself; Grace is for
+`OFE_PLOTTER=grace` and an OFE-Plot older than v1.2.0-pre4); gnuplot
 is not needed. Exact package availability
 varies by Debian/Ubuntu release. Use the [Docker sandbox](docker.md) as a
 reproducible diagnostic environment when host packages conflict.

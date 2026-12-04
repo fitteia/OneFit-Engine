@@ -70,25 +70,25 @@ command -v plot-go grace xmgrace gs ffmpeg pdftoppm
 plot-go -version
 ```
 
-The plots are drawn by plot-go when it is on the PATH, by Grace otherwise
+The plots are drawn by OFE-Plot (`plot-go`) when it is on the PATH, by Grace otherwise
 (`OFE_PLOTTER=grace` forces Grace, to compare). `./INSTALL` installs its pinned
-plot-go release (`--/plot-go` skips it); the release download and Go fallback
+OFE-Plot release (`--/plot-go` skips it); the release download and Go fallback
 use the same version. `OFE_PLOT_GO_URL` can point to a mirror containing that
 release's assets. Each `plotN.log` shows the command that drew the plot.
 
 The pin is declared as `PLOT-GO-VERSION` in `INSTALL` and is kept aligned with
 the Go port and GUI. Updating that pin takes effect when the installer is run;
-it does not replace an already installed plot-go automatically. Check
+it does not replace an already installed OFE-Plot automatically. Check
 `command -v plot-go` and `plot-go -version` to confirm which copy is on PATH.
 
-Additional installed TTF/OpenType fonts are supported by plot-go v0.2.21.
+Additional installed TTF/OpenType fonts are supported by OFE-Plot v0.2.21.
 Use `plot-go -list-fonts` to find names and `OFE_FONT_PATH` to add font files
 or directories. Font maps and inline `\f{FontName}` select them. Fonts belong
 on the machine rendering the plot; exported PDF/EPS/SVG carry their glyph
 shapes, while rendering the AGR elsewhere requires the font installed there.
 Since v0.2.32 the list of installed fonts is cached in the user's cache folder
 (`plot-go/fonts.json`) and only new or changed font files are read again;
-`.ttc` collections are included. Since v0.2.33, replacing a font file also refreshes its parsed face, text metrics and outlines after discovery. Deleting the cache file is harmless. Since v0.2.34 plot-go can also write to `/dev/null`, a pipe or an existing file in a read-only folder, and gracebat's `-batch FILE` is skipped with a warning instead of read as data.
+`.ttc` collections are included. Since v0.2.33, replacing a font file also refreshes its parsed face, text metrics and outlines after discovery. Deleting the cache file is harmless. Since v0.2.34 OFE-Plot can also write to `/dev/null`, a pipe or an existing file in a read-only folder, and gracebat's `-batch FILE` is skipped with a warning instead of read as data.
 
 Inspect the plot/conversion logs in the work directory. With Grace
 (`OFE_PLOTTER=grace`), ImageMagick's Ghostscript policy can block PDF/PS
@@ -96,13 +96,13 @@ formats - the installer can loosen that
 policy on some site installs; review rather than weakening it globally
 without need (see [security](security.md#administrative-commands)).
 
-The pinned plot-go supports XY points with Z annotations, Fixed graphs with
+The pinned OFE-Plot supports XY points with Z annotations, Fixed graphs with
 XYR radius sets, Hi/Lo/Open/Close candles, per-point fill colors, XY vector
 maps and XY box plots, as well as
 three drawing-object layers: Grace's normal order,
 behind the data, and on top of text and legends. Figures can move objects
 forward/backward through other shapes and across these layers. The layer and
-order are saved as plot-go comments in the AGR; Grace ignores these extensions.
+order are saved as `# plot-go:` comments in the AGR; Grace ignores these extensions.
 Unmoved objects retain the standard Grace drawing order.
 
 ## HDF5 or Stelar import fails
