@@ -17,7 +17,7 @@ sub block(Int $no, Str $data) {
     Block.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
 }
 
-plan 19;
+plan 26;
 my $b = block(0, "# DATA x = 1 1\n# TAG = q\n# fit if c1<=5\n# plot if c1>2\n"
     ~ (1..8).map({ "$_ {$_ * 2} 0.1\n" }).join);
 $b.export(:path(~$w), :fit);
@@ -34,19 +34,21 @@ is $b.fit-npts, 3, 'a step: every third selected row';
 $b = block(2, "# DATA x = 3 1\n# TAG = s\n1 2 0.1\n2 4 0.1\n3 6 0.1\n");
 is $b.fit-npts, 3, 'no condition: every row';
 
-# --remove-outliers with fit if: the positions (and -N's residues) are the
-# plotted rows', the re-fit takes the fit rows less the removed ones (the
-# same cases as OFE-Go's prune_selected_refits_only_fit_rows)
+# --remove-outliers with fit if: the positions are the plotted rows', the
+# re-fit takes the fit rows less the removed ones (the same case as OFE-Go's
+# prune_selected_refits_only_fit_rows); -N ranks the residues file, which
+# holds the fitted rows, as plain prune always did
 $b = block(3, "# DATA x = 4 1\n# TAG = t\n# fit if c1<=5\n# plot if c1>2\n"
     ~ (1..8).map({ "$_ {$_ * 2} 0.1\n" }).join);
 $b.export(:path(~$w), :fit);
 $b.export(:plot);
 ok $b.has-condition, 'a block with conditions';
 is $b.prune(remove => ([1, 2], [6, 1])), 2, 'positions 1..2 and 6: two fit rows removed';
+is $b.npts-removed, 2, '... the block keeps its count';
 is $w.add('data4ro.dat').slurp, "4\n1 2 1\n2 4 1\n5 10 1", '... the re-fit keeps the other fit rows only';
-$w.add('fit-residues-4.res').spurt: "# x y\n3 6 0.1\n4 8 -0.5\n5 10 0.2\n6 12 9\n7 14 9\n8 16 99\n";
-is $b.prune(remove => (-1,)), 1, '-1: the worst fit row';
-is $w.add('data4ro.dat').slurp, "4\n1 2 1\n2 4 1\n3 6 1\n5 10 1", '... ranked among the fit rows only';
+$w.add('fit-residues-4.res').spurt: "# x y\n1 2 0.1\n2 4 0.2\n3 6 0.1\n4 8 -0.5\n5 10 0.2\n";
+is $b.prune(remove => (-1,)), 1, '-1: the worst fitted row';
+is $w.add('data4ro.dat').slurp, "4\n1 2 1\n2 4 1\n3 6 1\n5 10 1", '... each fitted row once';
 $b = block(4, "# DATA x = 5 1\n# TAG = u\n1 2 0.1\n2 4 0.1\n3 6 0.1\n");
 nok $b.has-condition, 'no condition: plain prune';
 $b.export(:path(~$w), :fit);
@@ -83,3 +85,28 @@ $out = fit-ro('--remove-outliers=1..2');
 my @rows = $out.lines.grep(/^ 'q, ' /);
 is @rows.tail.split(', ')[1, 7].join(' '), '3 1.9', 'outliers: the re-fit takes the remaining fit rows (Npts 3, b 1.9)' or diag $out;
 ok $out.contains('tnpts = 3,'), '... tnpts 3';
+
+# audit 2026-12-04, second round (OFE-Go's TestFitIfOutlierCasesNative):
+# -N ranks the fitted rows' residues, each row once; every block keeps its
+# own removal count; the plot errors use ndf = Npts - free (3 rows, 2 free:
+# 1, it was 0 and wrote Inf)
+$w.add('r2.dat').spurt: "# fit if c1>=2\n" ~ (1..8).map({ "$_ {2 * $_ + 0.1 * ($_ % 3)} 0.1\n" }).join;
+sub run-in(Str $dir, *@args) {
+    my $wf = $w.add($dir);
+    my $proc = run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", 'fit',
+        'y(x,a:0,b:1)=a+b*x', |@args, "--work-folder=$wf", :cwd(~$w), :out, :err;
+    my $out = $proc.out.slurp(:close) ~ $proc.err.slurp(:close);
+    my %files = (find-files($wf)).map({ .basename => .slurp });
+    ($out, %files)
+}
+sub find-files(IO::Path $d) { $d.d ?? $d.dir.map({ .d ?? find-files($_).Slip !! ($_ if .basename ~~ /^data\d+(ro)?\.dat$/) }) !! () }
+my ($o, %f) = run-in('k4', 'q.dat', '--fit-if=c1<=5', '--plot-if=c1>=3', '--remove-outliers=1');
+my @x = %f<data1ro.dat>.lines.skip(1).map(*.words[0].Num); # Num: 1 and 1e0 are one x
+is @x.elems, @x.unique.elems, '-1 with fit if and plot if: every refitted row once' or diag %f<data1ro.dat>;
+is $o.lines.grep(/^ 'q, '/).tail.split(', ')[1], 4, '... Npts 4';
+($o, %f) = run-in('k5', 'q.dat', 'r2.dat', '--fit-if=c1<=5', '--remove-outliers=1..2');
+is $o.lines.grep(/^ ('q'|'r2') ', '/).tail(2).map(*.split(', ')[1]).join(' '), '3 6', 'two blocks: each its own removal count' or diag $o;
+ok $o.contains('2,1 points/block removed') && $o.contains('tnpts = 9,'), '... in the message and tnpts' or diag $o;
+($o, %f) = run-in('k6', 'q.dat', '--fit-if=c1<=3', '--reduced-chi2');
+nok %f<data1.dat>.contains('Inf'), '3 rows, 2 free: finite plot errors' or diag %f<data1.dat>;
+is %f<data1.dat>.lines[1].words[2], '0.20412422688157328', '... scaled with ndf 1';

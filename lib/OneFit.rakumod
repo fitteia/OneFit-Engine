@@ -814,12 +814,14 @@ EOT
 			}
 	
 			race for (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())) -> $i {
-				$npts-removed = @!blocks[$i-1].prune( remove => @outliers );
+				@!blocks[$i-1].prune( remove => @outliers );
 				self!run-block($i, "fit$i.par", "fit{$i}.log", "-@fitenv$i.stp", "-f", "-pg", "-ofit{$i}.out", "data{$i}ro.dat");
 		 	}
 			#for (1 .. @!blocks.elems).race {
 			#	shell "cd $!path; mv fit-residues-{$_}.res-tmp fit-residues-{$_}.res" ;
 			#}
+			# every block has its own count (Block.npts-removed); this is the total
+			$npts-removed = @!blocks.map(*.npts-removed).sum;
 	     	
 			@!blocks.race.map( { .export(:plot) });
 	     	
@@ -868,16 +870,17 @@ EOT
 		my @a = $TXT.lines;
 		$TXT = @a.head 
 			~ "\n" 
-			~ @a.tail(*-1).map({ 
-					my @b = .split(', ');
-					@b[1] -= $npts-removed;
+			~ @a.tail(*-1).kv.map(-> $i, $line { 
+					my @b = $line.split(', ');
+					@b[1] -= @!blocks[$i].npts-removed;
 					@b.join(', ')
 				}).join("\n")
 			~ "\n";
 		$TXT = self!reset-parameters-std( $TXT, :R2($R2), :$hybrid );
 
-		my $foot = self.chi2-npts-ndf(mixed => $MIXED, :$hybrid, removed-outliers => $npts-removed*@!blocks.elems );
-		my $msg = "fit with \x[03C7]\x[00B2] ~ Num. degrees freedom and {$npts-removed} points/block removed";
+		my $foot = self.chi2-npts-ndf(mixed => $MIXED, :$hybrid, removed-outliers => $npts-removed );
+		my @per-block = @!blocks.map(*.npts-removed).unique;
+		my $msg = "fit with \x[03C7]\x[00B2] ~ Num. degrees freedom and {@per-block == 1 ?? @per-block[0] !! @!blocks.map(*.npts-removed).join(',')} points/block removed";
 		my $size = max-line-length($TXT);
  		say qq:to/EOT/;
 

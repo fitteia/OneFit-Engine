@@ -17,6 +17,8 @@ class Block is export {
     # the rows the fit uses (its --fit-if selection), counted at the :fit
     # export: the plot export after the fit replaces @!Export-data
     has $!fit-npts;
+    # the fit rows prune removed (--remove-outliers), 0 before it runs
+    has $!npts-removed = 0;
     has @!Export-data-removed-outliers;
     has $.parameters is rw;
     has @!X;
@@ -140,6 +142,9 @@ class Block is export {
 
 	# Npts of the fit: the rows MINUIT fitted (all of them without fit if)
 	method fit-npts () { $!fit-npts // @!Data.elems }
+
+	# the fit rows --remove-outliers took out of this block (prune)
+	method npts-removed () { $!npts-removed }
 	
 	method Export-data-removed-outliers () { @!Export-data-removed-outliers }
     
@@ -150,14 +155,16 @@ class Block is export {
 	method export ( :$path, Bool :$fit, Bool :$plot ) {
 		$!path = $path if $path.defined;
 		self.select(:fit($fit), :plot($plot));
-		$!fit-npts = @!Export-data.elems if $fit;
+		if $fit { $!fit-npts = @!Export-data.elems; $!npts-removed = 0 }
 		{ "$!path/data" ~ $!No+1 ~ ".dat" }().IO.spurt: {($!T.words.elems>1) ?? $!No+1 !! $!T.words[0]}() ~ "\n" ~ @!Export-data.join("\n") ~ "\n";
 #	{ "$!path/data" ~ $!No+1 ~ ".dat" }().IO.spurt: $!No+1 ~ "\n" ~ @!Export-data.join("\n") ~ "\n";
 		self
     }
    	
 	method prune( :@remove ) {
-		return self.prune-selected(:@remove) if self.has-condition;
+		# positions in a block with conditions: prune-selected; -N ranks the
+		# residues of the fitted rows, which are the fit rows anyway
+		return $!npts-removed = self.prune-selected(:@remove) if @remove.head.Num >= 0 && self.has-condition;
 		my $npts-removed=0;
 		my @dataro;
 		if @remove.head.Num < 0 {
@@ -195,74 +202,54 @@ class Block is export {
 			@dataro = $body.lines;
 		}
 		@!Export-data-removed-outliers = @dataro;
-		$npts-removed;	
+		# an Int: set-data-err's chi2/ndf must stay an exact Rat division
+		$!npts-removed = $npts-removed.Int;
 	}
 
-	# prune for a block whose fit if or plot if leaves rows out (prune keeps
-	# its own code for every other block): the positions and residues still
-	# refer to the plotted rows, but the re-fit takes the FIT rows less the
-	# removed ones, so a row fit if left out never comes back, and the count
-	# returned is of removed rows the fit used. -N ranks only plotted fit
-	# rows and keeps their residues-file x y, as prune does. OFE-Go's
-	# Block::prune_selected does the same (audit 2026-12-04).
+	# prune's positions (--remove-outliers=2, 1..3, ...) for a block whose fit
+	# if or plot if leaves rows out (prune keeps its own code for every other
+	# block, and for -N): the positions still refer to the plotted rows, but
+	# the re-fit takes the FIT rows less the removed ones, so a row fit if
+	# left out never comes back, and the count returned is of removed rows
+	# the fit used. OFE-Go's Block::prune_selected does the same.
 	method prune-selected( :@remove ) {
 		my @fit = self.selection(:fit);
 		my @plot = self.selection(:plot);
-		my %in-fit = @fit.map(* => True);
-		my %removed;
-		my $npts-removed;
-		my @dataro;
-		my $error-one = -> $i { my @a = @!Data[$i].words; @a[2] = 1; @a.join(' ') };
-		if @remove.head.Num < 0 {
-			# the k-th residues row is the k-th plotted row
-			my @res = "$!path/fit-residues-{$!No+1}.res".IO.lines.grep(/^<![#]>/).grep({ .words.elems >= 2 });
-			my %xy;
-			my @cand = gather for @res.kv -> $k, $line {
-				next unless $k < @plot.elems && %in-fit{@plot[$k]};
-				my @a = $line.words;
-				%xy{@plot[$k]} = "@a[0] @a[1] 1";
-				take (@plot[$k], @a.tail.Numeric.abs);
-			}
-			@cand = @cand.sort(*[1]);
-			$npts-removed = min(@remove.head.Num.abs.Int, @cand.elems);
-			%removed{$_[0]} = True for @cand.tail($npts-removed);
-			@dataro = @fit.grep({ !%removed{$_} })
-				.map({ %xy{$_} // (@!Data[$_].words.head(2), 1).flat.join(' ') })
-				.sort(*.words.head.Numeric);
-			my $head = ($!T.words.elems>1) ?? ($!No+1).Str !! $!T.words[0];
-			"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ @dataro.join("\n");
+		# prune's own splicing, over the plotted rows' indices
+		my @slots = (Any, |@plot);
+		my $spliced = 0;
+		for @remove {
+			@slots.splice( +.head - $spliced, +.tail ) if +.head - $spliced < @slots.elems;
+			$spliced += +.tail;
 		}
-		else {
-			# prune's own splicing, over the plotted rows' indices
-			my @slots = (Any, |@plot);
-			my $spliced = 0;
-			for @remove {
-				@slots.splice( +.head - $spliced, +.tail ) if +.head - $spliced < @slots.elems;
-				$spliced += +.tail;
-			}
-			my %left = @slots.grep(*.defined).map(* => True);
-			%removed{$_} = True for @plot.grep({ !%left{$_} });
-			@dataro = @fit.grep({ !%removed{$_} }).map($error-one);
-			$npts-removed = @fit.grep({ %removed{$_} }).elems;
-			my $head = "$!path/data{$!No+1}.dat".IO.lines.head;
-			"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ @dataro.join("\n");
-		}
+		my %left = @slots.grep(*.defined).map(* => True);
+		my %removed = @plot.grep({ !%left{$_} }).map(* => True);
+		my @dataro = @fit.grep({ !%removed{$_} }).map(-> $i { my @a = @!Data[$i].words; @a[2] = 1; @a.join(' ') });
+		my $head = "$!path/data{$!No+1}.dat".IO.lines.head;
+		"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ @dataro.join("\n");
 		@!Export-data-removed-outliers = @dataro;
-		$npts-removed;
+		@fit.grep({ %removed{$_} }).elems;
 	}
 
 	method set-data-err (
 			:$chi2 = $.chi2, 
-			:$ndf = self.fit-npts - 1 - self.parameters.free,
+			:$ndf = self.fit-npts - $!npts-removed - self.parameters.free,
 			:$file = "$!path/data{$!No+1}.dat",
 		Bool :ro(:$removed-outliers) = False 
 	) {
 		my @data = $removed-outliers ?? @!Export-data-removed-outliers !! @!Export-data;
-		@data = @data.map({ 
-			my @a = .words.head(3); 
-			@a[2] *= sqrt( $chi2 / $ndf ); 
-			@a.join(' '); 
-		});
+		# ndf = Npts - free parameters (Npts: the fit rows less the removed
+		# outliers); with none left there is nothing to rescale by
+		if $ndf <= 0 {
+			note "     onefite warning: block {$!No+1}: no degrees of freedom left (ndf = $ndf), its plotted errors are not rescaled";
+		}
+		else {
+			@data = @data.map({ 
+				my @a = .words.head(3); 
+				@a[2] *= sqrt( $chi2 / $ndf ); 
+				@a.join(' '); 
+			});
+		}
 		
 		my $body = @data.join("\n");
 		my $head = ($!T.words.elems>1) ?? ($!No+1).Str !! $!T.words[0];
