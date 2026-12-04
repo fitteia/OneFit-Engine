@@ -779,7 +779,7 @@ class Engine is export {
 				#say "a  :\n","$!path/data{$_}.dat".IO.slurp;
 				if $MIXED {
 					my $chi2 =	(@!blocks>>.chi2).sum;
-					my $npts = ((@!blocks>>.Data)>>.elems).sum;
+					my $npts = @!blocks.map(*.fit-npts).sum;
 					my $ngfp = @!blocks[0].parameters.free;
 					my $ndf = $npts - $ngfp;
 					my $nifp = (gather for @!par-tables[0].a { take 1 if $_<name>.contains(/'_'$/) }).sum;
@@ -851,7 +851,7 @@ EOT
 		do {
 		 	if $reduced-chi2 {
 				my $chi2 =	(@!blocks>>.chi2).sum;
-				my $npts = ((@!blocks>>.Data)>>.elems).sum;
+				my $npts = @!blocks.map(*.fit-npts).sum;
 				my $ngfp = @!blocks[0].parameters.free;
 				my $ndf = $npts - $ngfp;
 				@!blocks>>.set-data-err( chi2 => $chi2, ndf => $ndf );
@@ -1014,7 +1014,7 @@ EOT
 	     	my @line-fields;
 	     	my $i = any(%!engine<FitType> ~~ /Individual/, $MIXED, $hybrid) ?? .No !! 0;
 	     	@line-fields.push: .Tag;
-	     	@line-fields.push: .X.elems;
+	     	@line-fields.push: .fit-npts;
 			@line-fields.push: .correlation-coefficient.fmt('%.4f') if $R2;
 	     	# exactly as fit.out wrote it ("6.45987e-08", "0.0345875" - a Rat
 	     	# printed itself with a digit too few: "0.034588"), as onefite-go;
@@ -1053,7 +1053,7 @@ EOT
 
 	method !reset-parameters-std ( $txt, :$R2 = False, :$hybrid = False ) {
 		my $chi2 =	(@!blocks>>.chi2).sum;
-		my $npts = ((@!blocks>>.Data)>>.elems).sum;
+		my $npts = @!blocks.map(*.fit-npts).sum;
 		my $off-set = $R2 ?? 1 !! 0; # positions change because option R2 is set
 
 		my @a = $txt.lines;
@@ -1084,7 +1084,7 @@ EOT
 	 
 	 method chi2-npts-ndf (:$mixed = False, :$hybrid = False, :$removed-outliers=0) {
 		my $chi2 = exact-decimal-str( [+] (FatRat.new(0, 1), |@!blocks.map({ exact-decimal(.chi2) })) );
-		my $npts = ((@!blocks>>.Data)>>.elems).sum - $removed-outliers;
+		my $npts = @!blocks.map(*.fit-npts).sum - $removed-outliers;
 		my $nfps = self!nfps(:$mixed, :$hybrid);
 		return "tchi2 = $chi2, tnpts = $npts, nfps = $nfps"
 	}

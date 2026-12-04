@@ -14,6 +14,9 @@ class Block is export {
     has @!Data;
     has $!Graph;
     has @!Export-data;
+    # the rows the fit uses (its --fit-if selection), counted at the :fit
+    # export: the plot export after the fit replaces @!Export-data
+    has $!fit-npts;
     has @!Export-data-removed-outliers;
     has $.parameters is rw;
     has @!X;
@@ -134,6 +137,9 @@ class Block is export {
 	method Data () { @!Data }
     
 	method Export-data () { @!Export-data }
+
+	# Npts of the fit: the rows MINUIT fitted (all of them without fit if)
+	method fit-npts () { $!fit-npts // @!Data.elems }
 	
 	method Export-data-removed-outliers () { @!Export-data-removed-outliers }
     
@@ -144,6 +150,7 @@ class Block is export {
 	method export ( :$path, Bool :$fit, Bool :$plot ) {
 		$!path = $path if $path.defined;
 		self.select(:fit($fit), :plot($plot));
+		$!fit-npts = @!Export-data.elems if $fit;
 		{ "$!path/data" ~ $!No+1 ~ ".dat" }().IO.spurt: {($!T.words.elems>1) ?? $!No+1 !! $!T.words[0]}() ~ "\n" ~ @!Export-data.join("\n") ~ "\n";
 #	{ "$!path/data" ~ $!No+1 ~ ".dat" }().IO.spurt: $!No+1 ~ "\n" ~ @!Export-data.join("\n") ~ "\n";
 		self
@@ -192,7 +199,7 @@ class Block is export {
 
 	method set-data-err (
 			:$chi2 = $.chi2, 
-			:$ndf = @!Export-data.elems - 1 - self.parameters.free,
+			:$ndf = self.fit-npts - 1 - self.parameters.free,
 			:$file = "$!path/data{$!No+1}.dat",
 		Bool :ro(:$removed-outliers) = False 
 	) {

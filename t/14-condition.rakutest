@@ -1,7 +1,7 @@
 use Test;
 use OneFit::Condition;
 
-plan 52;
+plan 57;
 
 sub evaluates(Str:D $source, *@values --> Bool:D) {
     compile-condition($source).evaluate(
@@ -85,5 +85,10 @@ throws-like { split-condition('c1<2,') }, Exception, 'an empty step is refused';
 throws-like { split-condition('c1<2,x') }, Exception, 'a step that is not a number is refused';
 throws-like { split-condition('c1<2,0') }, Exception, 'a step of 0 is refused';
 throws-like { split-condition(',1') }, Exception, 'an empty condition is refused';
+# the same edges as OFE-Go's parse_raw
+throws-like { split-condition('c1<2,+2') }, Exception, 'a signed step is refused';
+throws-like { split-condition("c1<2,\x[0663]") }, Exception, 'a non-ASCII digit is refused';
+is split-condition('c1<2,4294967296')[1], 4294967296, 'a step of any size is a step';
+is split-condition('c1<2, 007 ')[1], 7, 'leading zeros and blanks';
 throws-like { compile-condition('c1 < c2 < c3') }, X::OneFit::Condition,
     'chained comparisons are rejected';

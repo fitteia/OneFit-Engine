@@ -340,6 +340,8 @@ when C<download> is absent, the response is the C<text/plain> fit log
 instead. Anonymous requests use a temporary per-request work folder which is
 deleted once the response has been sent. A valid C<username> selects an
 existing directory and retains each request in a unique child directory.
+C<fit-if> and C<plot-if> apply to an uploaded saved fit too, as to
+C<onefite fit ENGINE.json>.
 An uploaded saved fit (C<.json>/C<.sav>, to C</fit>, C</plot> or C</convert>)
 is also kept in the service's own folder (C<$HOME/public_html> for
 C<onefite service start>) under its own name: the latest upload takes the
@@ -544,7 +546,7 @@ fit-expr)>
 I<(create, fit-expr)>
 =item C<--fi>, C<--fit-if=CONDITION[,STEP]> - fit only the data rows for
 which CONDITION holds (C<c1>, C<c2>, C<c3>: the row's x, y and error), every
-STEP-th of them (STEP defaults to 1), e.g. C«'c1<0.1'» or
+STEP-th of them (STEP: digits only, no sign; defaults to 1), e.g. C«'c1<0.1'» or
 C«'c1>0 and log10(c1)<2,2'». Operators: C<+ - * / % **>, comparisons,
 C<and>/C<&&>, C<or>/C<||>, C<not>/C<!>; functions: C<abs int sqrt log>
 (natural) C<log10 exp sin cos atan2(y,x)>. Imported blocks (C<# DATA>
@@ -1503,7 +1505,8 @@ HTML
 		else {
 		    @onefite-args.push($filename);
 
-			for $mp4, $global, $hybrid, $individual, $autox, $autoy, $autoxy, $logx, $logy, $fit-methods, $num, $reduced-chi2, $R2, $print-cols, $selected-datasets, $no-plot -> $flag {
+			# a saved fit takes --fit-if/--plot-if too: [BLOCKS:]CONDITION[,STEP]
+			for $mp4, $global, $hybrid, $individual, $autox, $autoy, $autoxy, $logx, $logy, $plot-if, $fit-if, $fit-methods, $num, $reduced-chi2, $R2, $print-cols, $selected-datasets, $no-plot -> $flag {
 				@onefite-args.push($flag.trim) if $flag.trim.chars;
 			}
 

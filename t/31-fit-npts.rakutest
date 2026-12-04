@@ -1,0 +1,53 @@
+use Test;
+use OneFit;
+use OneFit::Engine::Blocks;
+
+# INSTALL puts the install path here; otherwise use this checkout.
+our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+
+# Npts, the summary's tnpts and the --reduced-chi2 ndf count the rows the
+# fit used, its "# fit if" selection, not every row of the block, and the
+# plot export after the fit (its own "# plot if") leaves that count alone
+# (audit 2026-12-04). onefite-native counts the same rows (fitNpts).
+my $w = $*TMPDIR.add("ofe-fit-npts-{$*PID}-{now.Int}");
+LEAVE { run 'rm', '-rf', '--', ~$w if $w.d }
+$w.mkdir;
+
+sub block(Int $no, Str $data) {
+    Block.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
+}
+
+plan 10;
+my $b = block(0, "# DATA x = 1 1\n# TAG = q\n# fit if c1<=5\n# plot if c1>2\n"
+    ~ (1..8).map({ "$_ {$_ * 2} 0.1\n" }).join);
+$b.export(:path(~$w), :fit);
+is $b.fit-npts, 5, 'the fit export counts the fit if rows';
+is $b.Export-data.elems, 5, '... which it exports';
+$b.export(:plot);
+is $b.Export-data.elems, 6, 'the plot export takes the plot if rows';
+is $b.fit-npts, 5, '... and the fit count stays';
+
+$b = block(1, "# DATA x = 2 1\n# TAG = r\n# fit if c1<=8,3\n" ~ (1..8).map({ "$_ $_ 0.1\n" }).join);
+$b.export(:path(~$w), :fit);
+is $b.fit-npts, 3, 'a step: every third selected row';
+
+$b = block(2, "# DATA x = 3 1\n# TAG = s\n1 2 0.1\n2 4 0.1\n3 6 0.1\n");
+is $b.fit-npts, 3, 'no condition: every row';
+
+# Real fits, as OFE-Go's TestFitIfNptsNative: 5 of 8 rows, two free
+# parameters; the --reduced-chi2 column (chi2/(chi2/ndf)) is the ndf, 3
+# for one block and 8 shared by two global blocks.
+$w.add('q.dat').spurt: "1 3.1 0.1\n2 4.9 0.1\n3 7.2 0.1\n4 8.8 0.1\n5 11 0.1\n6 30 0.1\n7 40 0.1\n8 50 0.1\n";
+$w.add('r.dat').spurt: "1 2.1 0.1\n2 3.9 0.1\n3 6.2 0.1\n4 7.8 0.1\n5 10 0.1\n6 31 0.1\n7 41 0.1\n8 52 0.1\n";
+sub fit(*@args) {
+    my $proc = run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", 'fit',
+        'y(x,a:1,b:1)=a+b*x', |@args, '--fit-if=c1<=5', '--reduced-chi2', '--no-plot',
+        :cwd(~$w), :out, :err;
+    $proc.out.slurp(:close) ~ $proc.err.slurp(:close)
+}
+my $out = fit('q.dat');
+ok $out.contains("\nq, 5, 3, "), 'individual: Npts 5, ndf 3' or diag $out;
+ok $out.contains('tnpts = 5,'), '... tnpts 5';
+$out = fit('q.dat', 'r.dat', '--global');
+ok $out.contains("\nq, 5, 4, ") && $out.contains("\nr, 5, 4, "), 'global: Npts 5 each, ndf 8 shared' or diag $out;
+ok $out.contains('tnpts = 10,'), '... tnpts 10';

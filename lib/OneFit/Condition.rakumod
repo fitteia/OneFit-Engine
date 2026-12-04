@@ -314,7 +314,7 @@ sub split-condition(Str:D $raw --> List:D) is export {
     my ($condition, $step);
     if $comma.defined {
         my $s = $raw.substr($comma + 1).trim;
-        die "expected a whole-number step after the last ',', got '$s' in '$raw'" unless $s ~~ /^ \d+ $/;
+        die "expected a whole-number step after the last ',', got '$s' in '$raw'" unless $s ~~ /^ <[0..9]>+ $/; # ASCII digits, as OFE-Go's parse_raw
         ($condition, $step) = $raw.substr(0, $comma).trim, +$s;
     }
     else {
