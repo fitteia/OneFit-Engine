@@ -117,8 +117,10 @@ onefite fit MODEL data.sdf --fit-if='log10(c1)>-2,2'
 
 A fit of data files writes the condition into the header of each block it
 imports (`# fit if CONDITION`): OneFit's own `# DATA` files, the Stelar
-HDF5/SDF and IST-FFC imports (an ordinary column file gets none). A block can
-also carry that line itself. `log` of a number up to 0 and `sqrt` of a
+HDF5/SDF and IST-FFC imports, and an ordinary column file too, under the
+`# DATA dum = N` / `# TAG = NAME` header the fit writes for it (N: the file's
+number, or `--data-label`'s value). A block can also carry that line itself,
+which a fit of data files leaves alone. `log` of a number up to 0 and `sqrt` of a
 negative one stop the fit with an error, as in Perl; a step that is not a
 whole number of at least 1 makes the block ignore its condition, with a
 warning.

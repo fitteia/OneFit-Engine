@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-04" "OneFit-Engine 1.1.4" "OneFit-Engine Manual"
-.\" source: 7b7bc9cc0530137c
+.\" source: 9ec3fa70b24212ef
 
 
 
@@ -494,7 +494,7 @@ Each item below notes, in parentheses, which commands accept it: create, random,
 .RE
 .RS 2n
 .IP \(bu 2m
-\-\-fi, \-\-fit\-if=CONDITION[,STEP] \- fit only the data rows for which CONDITION holds (c1, c2, c3: the row's x, y and error), every STEP\-th of them (STEP defaults to 1), e\&.g\&. 'c1<0\&.1' or 'c1>0 and log10(c1)<2,2'\&. Operators: + \- * / % **, comparisons, and/&&, or/||, not/!; functions: abs int sqrt log (natural) log10 exp sin cos atan2(y,x)\&. Imported blocks (# DATA files, Stelar HDF5/SDF, IST\-FFC) get it\&. Re\-fitting an ENGINE\&.json|\&.sav, the value may start with BLOCKS: (\-\-selected\-dataset's syntax: TAGs, #N, #N\-#M), e\&.g\&. '#1\-#3,T300:c1<5'; without it every block\&. A block with a condition of its own keeps it, with a warning, unless BLOCKS names it; BLOCKS: with no condition removes it\&. \fI(create, fit\-expr, fit)\fR
+\-\-fi, \-\-fit\-if=CONDITION[,STEP] \- fit only the data rows for which CONDITION holds (c1, c2, c3: the row's x, y and error), every STEP\-th of them (STEP defaults to 1), e\&.g\&. 'c1<0\&.1' or 'c1>0 and log10(c1)<2,2'\&. Operators: + \- * / % **, comparisons, and/&&, or/||, not/!; functions: abs int sqrt log (natural) log10 exp sin cos atan2(y,x)\&. Imported blocks (# DATA files, Stelar HDF5/SDF, IST\-FFC, plain column files) get it\&. Re\-fitting an ENGINE\&.json|\&.sav, the value may start with BLOCKS: (\-\-selected\-dataset's syntax: TAGs, #N, #N\-#M), e\&.g\&. '#1\-#3,T300:c1<5'; without it every block\&. A block with a condition of its own keeps it, with a warning, unless BLOCKS names it; BLOCKS: with no condition removes it\&. \fI(create, fit\-expr, fit)\fR
 .RE
 .RS 2n
 .IP \(bu 2m
@@ -1710,16 +1710,6 @@ run service on a RAMDisk
 
 .PP
 comma\-separated TAG values, #N/$N selectors, or inclusive #N\-#M ranges to read
-
-.SS class Mu $
-
-.PP
-[BLOCKS:]CONDITION[,STEP]: the data rows to fit, in the blocks BLOCKS selects (all without it); a block's own condition is kept unless named
-
-.SS class Mu $
-
-.PP
-[BLOCKS:]CONDITION[,STEP]: the data rows to plot, as \-\-fit\-if
 
 .SS class Mu $
 

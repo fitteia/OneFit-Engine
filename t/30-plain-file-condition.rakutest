@@ -1,0 +1,38 @@
+#!/usr/bin/env raku
+
+use Test;
+use JSON::Fast;
+
+# INSTALL puts the install path here; otherwise use this checkout.
+our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+
+# A plain column file (no "# DATA" line) gets its block header from
+# parse-function - "# DATA dum = N" and "# TAG" - and, with --fit-if/
+# --plot-if, the condition under it, as an imported "# DATA" file does
+# (user, 2026-12-04). A file with its own condition line keeps it.
+my $root = $*TMPDIR.add("ofe-plain-cond-{$*PID}-{now.Int}");
+LEAVE { run 'rm', '-rf', '--', ~$root if $root.d }
+$root.mkdir;
+$root.add('p.dat').spurt: "1 3 0.1\n2 5 0.1\n3 7 0.1\n4 9 0.1\n";
+$root.add('own.dat').spurt: "# fit if c1<9\n1 3\n2 5\n";
+
+sub create(*@args) {
+    my $out = $root.add('out.json');
+    $out.unlink;
+    run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", 'create',
+        'y(x,a:1,b:1)=a+b*x', 'p.dat', 'own.dat', '-q', "-o=$out", |@args,
+        :cwd(~$root), :out, :err;
+    $out.e ?? from-json($out.slurp) !! {}
+}
+
+plan 5;
+my %e = create('--fit-if=log10(c1)<0.5', '--plot-if=c1>1');
+is %e<T>, 'dum', 'T stays dum';
+is %e<Dados>.lines.grep(/\S/)[0..3].join("|"),
+   '# DATA dum = 1|# TAG = p|# fit if log10(c1)<0.5|# plot if c1>1',
+   'the plain file gets the conditions under its header';
+is %e<Dados>.lines.grep(/'# fit if'/).elems, 2, "a file's own fit if is not doubled";
+ok %e<Dados>.contains("# TAG = own\n# plot if c1>1\n# fit if c1<9\n"), '... and kept';
+
+%e = create();
+is %e<Dados>.lines.grep(/' if '/).join('|'), '# fit if c1<9', "no --fit-if/--plot-if: only own.dat's own line";
