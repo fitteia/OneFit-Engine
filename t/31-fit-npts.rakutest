@@ -17,7 +17,7 @@ sub block(Int $no, Str $data) {
     Block.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
 }
 
-plan 26;
+plan 30;
 my $b = block(0, "# DATA x = 1 1\n# TAG = q\n# fit if c1<=5\n# plot if c1>2\n"
     ~ (1..8).map({ "$_ {$_ * 2} 0.1\n" }).join);
 $b.export(:path(~$w), :fit);
@@ -110,3 +110,13 @@ ok $o.contains('2,1 points/block removed') && $o.contains('tnpts = 9,'), '... in
 ($o, %f) = run-in('k6', 'q.dat', '--fit-if=c1<=3', '--reduced-chi2');
 nok %f<data1.dat>.contains('Inf'), '3 rows, 2 free: finite plot errors' or diag %f<data1.dat>;
 is %f<data1.dat>.lines[1].words[2], '0.20412422688157328', '... scaled with ndf 1';
+
+# a perfect fit (chi2 0, 4 exactly linear rows, 2 free): the residuals give
+# no error scale, so the errors stay as fitted and as supplied (they were
+# NaN in the table and 0 in the plot data)
+$w.add('z.dat').spurt: "1 1 0.1\n2 2 0.1\n3 3 0.1\n4 4 0.1\n";
+($o, %f) = run-in('z1', 'z.dat', '--reduced-chi2');
+nok $o.lines.grep(/^ 'z, '/).join.contains('NaN'), 'chi2 0: no NaN in the table' or diag $o;
+is $o.lines.grep(/^ 'z, '/).tail.split(', ')[2], '0', '... its chi2 0 (it was empty: "0" is False)' or diag $o;
+ok $o.contains('rescaling is undefined') && $o.contains('perfect fit'), '... the warnings' or diag $o;
+is %f<data1.dat>.lines[1].words[2], '0.1', '... the supplied plot errors' or diag %f<data1.dat>;

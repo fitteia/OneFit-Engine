@@ -486,7 +486,8 @@ class Engine is export {
 			    ?? $i == 1
 			    !! @!blocks[$i-1].Tag.contains(%!engine<SelectedDataSet>);
 			self!to-engine($parameters) if any($from-output.Bool,$from-log.Bool) and $representative;
-			@!blocks[$i-1].chi2=$parameters.output{"chi2\[1\]"} if $parameters.output{"chi2\[1\]"};
+			# defined, not truthy: "0" (a perfect fit) is False
+			@!blocks[$i-1].chi2=$parameters.output{"chi2\[1\]"} if $parameters.output{"chi2\[1\]"}.defined;
 	    }
 	}
 	else {
@@ -509,7 +510,9 @@ class Engine is export {
 	   		$params.from-log(path => $!path) if $from-log.Bool;
 
 			.parameters = $params;
-			.chi2 = $params.output{'chi2['~ .No+1 ~']'} if $params.output{'chi2[' ~ .No+1 ~ ']'};
+			# defined, not truthy: "0" (a perfect fit) is False
+			my $chi2 = $params.output{'chi2[' ~ .No+1 ~ ']'};
+			.chi2 = $chi2 if $chi2.defined;
 	    }
 		
 	    if $fix-all.Bool { $parameters.parfile.write( $parameters.a, path => $!path, :fix-all, :fit-methods($!fit-methods) ) }
@@ -1075,10 +1078,10 @@ EOT
 							$ndf = @b[1] - @!blocks[$i].parameters.free; 
 							$chi2= @b[2+$off-set];
 						}
-						# no degrees of freedom (Npts <= free): the fit stands, but
-						# there is no error scale to take from its residuals
-						if $ndf <= 0 {
-							note "     onefite warning: block {@b[0]}: reduced \x[03C7]\x[00B2] rescaling is undefined (ndf = $ndf), its parameter errors are not rescaled";
+						# no degrees of freedom (Npts <= free), or a perfect fit (chi2
+						# 0): the fit stands, but its residuals give no error scale
+						if $ndf <= 0 || parse-number($chi2) == 0 {
+							note "     onefite warning: block {@b[0]}: reduced \x[03C7]\x[00B2] rescaling is undefined ({$ndf <= 0 ?? "ndf = $ndf" !! "\x[03C7]\x[00B2] = 0"}), its parameter errors are not rescaled";
 							$v
 						}
 						else {

@@ -239,9 +239,13 @@ class Block is export {
 	) {
 		my @data = $removed-outliers ?? @!Export-data-removed-outliers !! @!Export-data;
 		# ndf = Npts - free parameters (Npts: the fit rows less the removed
-		# outliers); with none left there is nothing to rescale by
+		# outliers); with none left, or a perfect fit (chi2 0), there is no
+		# error scale to rescale by
 		if $ndf <= 0 {
 			note "     onefite warning: block {$!No+1}: no degrees of freedom left (ndf = $ndf), its plotted errors are not rescaled";
+		}
+		elsif $chi2 == 0 {
+			note "     onefite warning: block {$!No+1}: a perfect fit (\x[03C7]\x[00B2] = 0), its plotted errors are not rescaled";
 		}
 		else {
 			@data = @data.map({ 
