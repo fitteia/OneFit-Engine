@@ -1075,11 +1075,19 @@ EOT
 							$ndf = @b[1] - @!blocks[$i].parameters.free; 
 							$chi2= @b[2+$off-set];
 						}
-						@b[2+$off-set] = (parse-number(@b[2+$off-set])/($chi2/$ndf)).Num.fmt("%.6g");
-						for @a.head.split(', ').pairs.grep(/ \x[0B1] 'err'/).map({ .keys.Slip }) {
-							@b[$_] = @b[$_].contains(/'constant' | 'fixed'/) ?? @b[$_] !! (parse-number(@b[$_]) * sqrt($chi2/$ndf)).fmt("%.6g");
+						# no degrees of freedom (Npts <= free): the fit stands, but
+						# there is no error scale to take from its residuals
+						if $ndf <= 0 {
+							note "     onefite warning: block {@b[0]}: reduced \x[03C7]\x[00B2] rescaling is undefined (ndf = $ndf), its parameter errors are not rescaled";
+							$v
 						}
-						@b.join(', ')
+						else {
+							@b[2+$off-set] = (parse-number(@b[2+$off-set])/($chi2/$ndf)).Num.fmt("%.6g");
+							for @a.head.split(', ').pairs.grep(/ \x[0B1] 'err'/).map({ .keys.Slip }) {
+								@b[$_] = @b[$_].contains(/'constant' | 'fixed'/) ?? @b[$_] !! (parse-number(@b[$_]) * sqrt($chi2/$ndf)).fmt("%.6g");
+							}
+							@b.join(', ')
+						}
 					}).join("\n")
 				~ 	"\n";
 		$TXT;
