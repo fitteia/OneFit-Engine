@@ -331,7 +331,10 @@ sub install-p6-modules ($to-site,:$test) {
 	shell("$SUDO apt install -y --no-install-suggests perl6-zef") unless shell("command -v zef").so;
 	say "Install raku modules. This may take some time....";
 	for <App::Prove6 Readline Cro::HTTP::Router Pod::To::Man> -> $mod {
-    	my $proc = shell("zef locate $mod", :out);
+    	# located as the install runs (with $SUDO): a module only in this
+    	# user's ~/.raku is not seen by sudo's zef, nor by the tests zef then
+    	# runs as root - it would be skipped here and missing there
+    	my $proc = shell("$SUDO zef locate $mod", :out, :err);
     	next if $proc.exitcode == 0;
     	my $cmd = "$SUDO zef install "
         	    ~ ($to-site ?? "--install-to=site " !! "")
