@@ -17,7 +17,7 @@ sub block(Int $no, Str $data) {
     Block.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
 }
 
-plan 30;
+plan 31;
 my $b = block(0, "# DATA x = 1 1\n# TAG = q\n# fit if c1<=5\n# plot if c1>2\n"
     ~ (1..8).map({ "$_ {$_ * 2} 0.1\n" }).join);
 $b.export(:path(~$w), :fit);
@@ -96,10 +96,10 @@ sub run-in(Str $dir, *@args) {
     my $proc = run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", 'fit',
         'y(x,a:0,b:1)=a+b*x', |@args, "--work-folder=$wf", :cwd(~$w), :out, :err;
     my $out = $proc.out.slurp(:close) ~ $proc.err.slurp(:close);
-    my %files = (find-files($wf)).map({ .basename => .slurp });
+    my %files = (find-files($wf)).map({ .basename => (.extension eq 'pdf' ?? .slurp(:bin) !! .slurp) });
     ($out, %files)
 }
-sub find-files(IO::Path $d) { $d.d ?? $d.dir.map({ .d ?? find-files($_).Slip !! ($_ if .basename ~~ /^data\d+(ro)?\.dat$/) }) !! () }
+sub find-files(IO::Path $d) { $d.d ?? $d.dir.map({ .d ?? find-files($_).Slip !! ($_ if .basename ~~ /^data\d+(ro)?\.dat$ | ^'fit-curves-1.pdf'$/) }) !! () }
 my ($o, %f) = run-in('k4', 'q.dat', '--fit-if=c1<=5', '--plot-if=c1>=3', '--remove-outliers=1');
 my @x = %f<data1ro.dat>.lines.skip(1).map(*.words[0].Num); # Num: 1 and 1e0 are one x
 is @x.elems, @x.unique.elems, '-1 with fit if and plot if: every refitted row once' or diag %f<data1ro.dat>;
@@ -110,6 +110,13 @@ ok $o.contains('2,1 points/block removed') && $o.contains('tnpts = 9,'), '... in
 ($o, %f) = run-in('k6', 'q.dat', '--fit-if=c1<=3', '--reduced-chi2');
 nok %f<data1.dat>.contains('Inf'), '3 rows, 2 free: finite plot errors' or diag %f<data1.dat>;
 is %f<data1.dat>.lines[1].words[2], '0.20412422688157328', '... scaled with ndf 1';
+# --remove-outliers alone: the first plot, before pruning, shows chi2 ~ ndf
+# error bars, as its all-points table (OFE-Go used the supplied 0.1).
+# data1.dat is exported again after the refit, so compare that plot itself
+# (plot-go PDFs are byte-reproducible) with the --reduced-chi2 one
+my $rescaled = %f<fit-curves-1.pdf>;
+($o, %f) = run-in('k7', 'q.dat', '--fit-if=c1<=3', '--remove-outliers=1');
+ok $rescaled.defined && %f<fit-curves-1.pdf>.defined && %f<fit-curves-1.pdf> eqv $rescaled, '-1 alone: the first plot has the rescaled errors';
 
 # a perfect fit (chi2 0, 4 exactly linear rows, 2 free): the residuals give
 # no error scale, so the errors stay as fitted and as supplied (they were
