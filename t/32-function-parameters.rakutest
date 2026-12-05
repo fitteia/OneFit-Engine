@@ -1,0 +1,46 @@
+use Test;
+use OneFit::Engine::Grammars;
+
+# INSTALL puts the install path here; otherwise use this checkout.
+our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+
+# A parameter's value comes before its brackets: NAME:INITIAL[MIN<MAX] and
+# NAME=FIXED[MIN<MAX]. NAME[MIN<MAX]:INITIAL and NAME[MIN<MAX]=FIXED are
+# refused, as OFE-Go refuses them; a model that does not parse is an error
+# that says why, not a crash inside parse-me.
+
+plan 15;
+
+sub parsed(Str $f) { OneFit::Engine::Grammars::Function.parse-me($f) }
+
+my %r = parsed('y(x,a:2[0<10],b)=a+b*x');
+is %r<Parameters>, 'a,b', 'a:2[0<10]: the parameters';
+is (%r<Pval0>, %r<Pmin0>, %r<Pmax0>, %r<F0>).join(' '), '2 0 10 Free', '... start 2, bounds 0 and 10, free';
+
+%r = parsed('y(x,a=2[0<10],b)=a+b*x');
+is (%r<Pval0>, %r<Pmin0>, %r<Pmax0>, %r<F0>).join(' '), '2 0 10 Fix', 'a=2[0<10]: fixed at 2, with its range';
+
+%r = parsed('y(x,a[0<10],b)=a+b*x');
+is (%r<Pval0>, %r<Pmin0>, %r<Pmax0>, %r<F0>).join(' '), '1 0 10 Free', 'a[0<10]: bounds, default start';
+
+%r = parsed('y(x,a:3,b=4)=a+b*x');
+is (%r<Pval0>, %r<F0>, %r<Pval1>, %r<F1>).join(' '), '3 Free 4 Fix', 'a:3 and b=4';
+
+%r = parsed('y[0<10](x[0<5],a:1[0<10],b=2)=a+b*x');
+is (%r<Ymin>, %r<Ymax>, %r<Xmin>, %r<Xmax>, %r<Pval0>).join(' '), '0 10 0 5 1', 'output and x ranges before the parentheses';
+%r = parsed('y(x[0<5],a:1[0<10],b=2)[0<10]=a+b*x');
+is (%r<Ymin>, %r<Ymax>, %r<Xmin>, %r<Xmax>, %r<Pval0>).join(' '), '0 10 0 5 1', '... and the output range after them';
+
+%r = parsed('Mz[-1.5<1.5](t[1e-3<10],a,b,c=1[0.5<1],T11:0.05[0<4],T12:0.01[0<4])=a\+b*c*exp(-t/T11)\+b*(1-c)*exp(-t/T12)');
+is %r<Parameters>, 'a,b,c,T11,T12', 'the documented two-exponential model';
+is (%r<Pval2>, %r<F2>, %r<Pval3>, %r<Pmax3>).join(' '), '1 Fix 0.05 4', '... c fixed at 1, T11 from 0.05 up to 4';
+
+for 'y(x,a[0<10]:2,b)=a+b*x', 'y(x,a[0<10] :2,b)=a+b*x', 'y(x,a[0<10]=2,b)=a+b*x', 'y(x,b,a[0<10]:2)=a+b*x' -> $f {
+    throws-like { parsed($f) }, Exception, message => /'cannot read the model function'/, "refused: $f";
+}
+throws-like { parsed('y(x,a:)=a*x') }, Exception, message => /'NAME:INITIAL[MIN<MAX]'/, 'a model that does not parse: the forms it may use';
+
+# the command line says so too, before any fit
+my $proc = run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", 'fit', 'y(x,a[0<10]:2,b)=a+b*x', $?FILE, :out, :err;
+my $err = $proc.err.slurp(:close); $proc.out.slurp(:close);
+ok $proc.exitcode != 0 && $err.contains('cannot read the model function'), 'onefite fit: refused with the message' or diag $err;

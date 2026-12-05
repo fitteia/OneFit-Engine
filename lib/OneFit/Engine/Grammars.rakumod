@@ -50,7 +50,10 @@ grammar Function is Number {
     token  Y            { <.ws> <par> <.ws> }
     token  X            { <.ws> <par> <.ws> }
     token pars          { [ <.ws> <par> <.ws> ','? <.ws> ]+ }
-    token par           { [ <range> <.ws> <attrib>? ] | [ <name> <.ws> <attrib>? ] }
+    # NAME:INITIAL[MIN<MAX] and NAME=FIXED[MIN<MAX]: the value comes before
+    # the brackets, never after them (NAME[MIN<MAX]:INITIAL is refused, as
+    # OFE-Go refuses it)
+    token par           { [ <range> <!after ']'> <.ws> <attrib>? ] | [ <range> ] | [ <name> <.ws> <attrib>? ] }
     token range         { [ <min> <le> <name> <le> <max> ] |
 			  [ <max> <ge> <name> <ge> <min> ] |
 			  [ <min> <le> <name> ]            |
@@ -77,6 +80,7 @@ grammar Function is Number {
 
     method parse-me ($input) {
 	my $m= self.parse($input);
+	die "onefite: cannot read the model function '$input' (parameters are NAME, NAME:INITIAL, NAME=FIXED, NAME[MIN<MAX], NAME:INITIAL[MIN<MAX] or NAME=FIXED[MIN<MAX])\n" without $m;
 	my %res;
 	%res<Parameters> = $m<pars><par>.map({ $_<name> or $_{'range'}<name> }).Array>>.Str.join(',');
 	%res<Y>    = { $m<Y><par><name>  or $m<Y><par><range><name> }().Str;

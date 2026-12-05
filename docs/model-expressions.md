@@ -38,6 +38,10 @@ onefite fit 'y(x[0<5],a:1[0<10],b=2)[0<10]=a+b*x' data.dat
 | `a=1.0[0<10]` | Fixed value carrying an allowed range |
 | `a_` | A per-data-set parameter in a `--hybrid` fit - see [Individual, global, and mixed parameters](#individual-global-and-mixed-parameters) below |
 
+A start or fixed value comes before the brackets, never after them:
+`a[0<10]:1` and `a[0<10]=1` are refused (write `a:1[0<10]` and
+`a=1[0<10]`), in OFE-Raku and OFE-Go alike.
+
 The parser accepts `<` or `;` as range separators. The `<` form is used most
 often in this project's examples, but it must remain inside quotes so the
 shell does not treat it as input redirection.
