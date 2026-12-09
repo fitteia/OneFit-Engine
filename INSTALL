@@ -56,7 +56,7 @@ multi MAIN (
    	Int  :$shell-port = 8100, #= shellinabox service port
    	Bool :s(:$to-site) is copy = True, #= install raku module to site (use --/to-site to install-to user)
    	Bool :$shell = False, #= by default it NOT will install shellinabox service in port 8100
-   	Bool :t(:$test) is copy = True, #= to run raku module tests
+   	Bool :t(:$test) is copy, #= to run raku module tests (default on; off for Docker, WSL and macOS unless given)
    	Bool :u(:$to-user) = False, #= if True --/dpkg -/w -/g --no-to-site
    	Bool :U(:$Uninstall) = False, #= to uninstall OneFit-Engine module					   
    	Bool :w(:$web-server) is copy = True, #= to run tasksel install web-server
@@ -137,7 +137,7 @@ multi MAIN (
 	if $docker {
 		$DOCKER = $docker;
 		$web-server = False;
-		$test = False;
+		$test //= False; # an explicit --test still runs them
 		$systemd-daemon = False;
 		$dpkg = False;
 		$post-test = False;
@@ -145,7 +145,7 @@ multi MAIN (
 	if $wsl {
 		$DOCKER = True;
 		$web-server = False;
-		$test = False;
+		$test //= False; # an explicit --test still runs them
 #		$systemd-daemon = False;
 		$post-test = False;
 	}
@@ -178,7 +178,7 @@ multi MAIN (
 		shell("sudo ln -s /opt/homebrew/bin/xmgrace /usr/local/bin/grace") if $grace and !"/usr/local/bin/grace".IO.e;
 		$DOCKER = True;
 		$web-server = False;
-		$test = False;
+		$test //= False; # an explicit --test still runs them
 		$systemd-daemon = False;
 		$post-test = False;
 		$OS = "MacOSX";
@@ -186,6 +186,9 @@ multi MAIN (
 		$enable-gs = False;
 		$ip="127.0.0.1";
 	}
+	# the module tests run unless --/test, or a platform above turned
+	# them off by default (an explicit --test overrides that)
+	$test //= True;
 
 
    	uninstall() if $Uninstall;
