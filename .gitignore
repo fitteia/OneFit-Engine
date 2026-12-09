@@ -1,1 +1,14 @@
 MANIFEST.site
+# built by INSTALL (engine libraries, headers, site tools, Raku precompilation)
+lib/.precomp/
+lib/*.h
+lib/*.a
+lib/*.dat
+bin/afactors-xyz
+bin/ccat
+bin/cop
+bin/epstopdf
+bin/fft
+bin/gfilt
+bin/pcop
+bin/pdf2mp4
