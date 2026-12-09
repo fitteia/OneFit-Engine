@@ -17,7 +17,7 @@ sub block(Int $no, Str $data) {
     Block.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
 }
 
-plan 31;
+plan 37;
 my $b = block(0, "# DATA x = 1 1\n# TAG = q\n# fit if c1<=5\n# plot if c1>2\n"
     ~ (1..8).map({ "$_ {$_ * 2} 0.1\n" }).join);
 $b.export(:path(~$w), :fit);
@@ -45,14 +45,30 @@ $b.export(:plot);
 ok $b.has-condition, 'a block with conditions';
 is $b.prune(remove => ([1, 2], [6, 1])), 2, 'positions 1..2 and 6: two fit rows removed';
 is $b.npts-removed, 2, '... the block keeps its count';
-is $w.add('data4ro.dat').slurp, "4\n1 2 1\n2 4 1\n5 10 1", '... the re-fit keeps the other fit rows only';
+is $w.add('data4ro.dat').slurp, "4\n1 2 0.1\n2 4 0.1\n5 10 0.1", '... the re-fit keeps the other fit rows only, with their errors';
 $w.add('fit-residues-4.res').spurt: "# x y\n1 2 0.1\n2 4 0.2\n3 6 0.1\n4 8 -0.5\n5 10 0.2\n";
 is $b.prune(remove => (-1,)), 1, '-1: the worst fitted row';
-is $w.add('data4ro.dat').slurp, "4\n1 2 1\n2 4 1\n3 6 1\n5 10 1", '... each fitted row once';
+is $w.add('data4ro.dat').slurp, "4\n1 2 0.1\n2 4 0.1\n3 6 0.1\n5 10 0.1", '... each fitted row once, with its error';
 $b = block(4, "# DATA x = 5 1\n# TAG = u\n1 2 0.1\n2 4 0.1\n3 6 0.1\n");
 nok $b.has-condition, 'no condition: plain prune';
 $b.export(:path(~$w), :fit);
 is $b.prune(remove => ([2, 1],)), 1, '... as before';
+
+# the kept points keep their own errors (here 10% of y; both engines wrote
+# 1, one constant error): the refit weights them as the first fit did, as
+# OFE-Go's prune_auto_keeps_each_points_own_error
+$b = block(5, "# DATA x = 6 1\n# TAG = v\n1 10 1\n2 100 10\n3 1000 100\n");
+$b.export(:path(~$w), :fit);
+$w.add('fit-residues-6.res').spurt: "# x y\n1.000000e+00 1.000000e+01 1.010000e+01 -1.000000e-01\n"
+    ~ "2.000000e+00 1.000000e+02 1.300000e+02 -3.000000e+01\n3.000000e+00 1.000000e+03 9.900000e+02 1.000000e+01\n";
+is $b.prune(remove => (-1,)), 1, '-1 with 10% errors';
+is $w.add('data6ro.dat').slurp, "6\n1.000000e+00 1.000000e+01 1\n3.000000e+00 1.000000e+03 100", '... each kept point keeps its error';
+is $b.prune(remove => ([2, 1],)), 1, 'a position with 10% errors';
+is $w.add('data6ro.dat').slurp, "6\n1 10 1\n3 1000 100", '... each kept point keeps its error';
+$b = block(6, "# DATA x = 7 1\n# TAG = w\n1 2\n2 4\n3 6\n");
+$b.export(:path(~$w), :fit);
+is $b.prune(remove => ([2, 1],)), 1, 'no error column';
+is $w.add('data7ro.dat').slurp, "7\n1 2 1\n3 6 1", '... weight 1, as the first fit';
 
 # Real fits, as OFE-Go's TestFitIfNptsNative: 5 of 8 rows, two free
 # parameters; the --reduced-chi2 column (chi2/(chi2/ndf)) is the ndf, 3

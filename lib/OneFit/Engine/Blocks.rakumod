@@ -7,6 +7,18 @@ use OneFit::Engine::Agrs;
 use OneFit::Condition;
 
 
+# a kept row of an outlier refit: X, Y and its own error (any further words
+# as they are), so the refit weights it as the first fit did and only a
+# common chi2 ~ ndf factor scales the errors; no error column: 1, the first
+# fit's weight (both engines wrote 1 for every row before, turning e.g. 10%
+# errors into one constant error)
+sub keep-row-error(Str $row --> Str) {
+	my @a = $row.words;
+	@a.push('') while @a.elems < 2;
+	@a.push(1) if @a.elems == 2;
+	@a.join(' ')
+}
+
 class Block is export {
     has $!No=0;
     has $!T;
@@ -169,17 +181,21 @@ class Block is export {
 		my @dataro;
 		if @remove.head.Num < 0 {
 			$npts-removed = +@remove.head.Num.abs;
-			my @pruned-data="$!path/fit-residues-{$!No+1}.res"
-				.IO
-				.lines
-				.grep(/^<![#]>/)
-				.map({ my @a = .words; @a.tail = @a.tail.abs; @a.join(' ')  })
+			# each residue row with its own error, from the fitted rows it
+			# came from (the residues file has none): the refit weights the
+			# kept points as the first fit did
+			my @res = "$!path/fit-residues-{$!No+1}.res".IO.lines.grep(/^<![#]>/).grep(*.words.elems >= 2);
+			my @errs = self!residue-errors(@res);
+			my @pruned-data = (^@res).map(-> $k {
+					my @a = @res[$k].words;
+					(@a[0], @a[1], @errs[$k], @a.tail.Numeric.abs).join(' ')
+				})
 				.sort: *.words.tail.Numeric;
 #			my $head = "$!path/data{$!No+1}.dat".IO.lines.head;
 			my $head = 	($!T.words.elems>1) ?? ($!No+1).Str !! $!T.words[0]; 
 			my $body = 	@pruned-data
 							.head(* + @remove.head)
-							.map({ my @a = .words.head(2); @a.push(1).join(' ') })
+							.map({ .words.head(3).join(' ') })
 							.sort( *.words.head.Numeric ).join("\n");
 			"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ $body;
 			@dataro = $body.lines;
@@ -193,11 +209,7 @@ class Block is export {
 	 		}
 			#			say @pruned-data.join("\n");
 			my $head = @pruned-data.head; 
-			my $body = @pruned-data.tail(*-1).map({ 
-				my @a = .words;
-				@a[2]=1;
-				@a.join(' ') 
-			}).join("\n");
+			my $body = @pruned-data.tail(*-1).map({ keep-row-error($_) }).join("\n");
 			"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ $body; 		
 			@dataro = $body.lines;
 		}
@@ -212,6 +224,29 @@ class Block is export {
 	# the re-fit takes the FIT rows less the removed ones, so a row fit if
 	# left out never comes back, and the count returned is of removed rows
 	# the fit used. OFE-Go's Block::prune_selected does the same.
+	# the error of each residue row: the fitted rows, in the order fitted -
+	# the residues' order, so row k is residue k when the counts agree;
+	# otherwise each residue takes the first unused fitted row with the same
+	# X and Y (to the residues' 6 significant digits); none: 1
+	method !residue-errors(@res) {
+		my @fit = self.selection(:fit).map({ @!Data[$_] });
+		my &err = { .words[2] // 1 };
+		return @fit.map(&err) if @fit.elems == @res.elems;
+		my &close = -> $a, $b { abs($a - $b) <= 5e-6 * max(abs($a), abs($b), 1e-300) };
+		my @used = False xx @fit.elems;
+		@res.map(-> $r {
+			my ($x, $y) = $r.words[0,1]>>.Numeric;
+			my $e = 1;
+			for ^@fit -> $i {
+				next if @used[$i];
+				my @w = @fit[$i].words;
+				next unless @w.elems >= 2 && close($x, +@w[0]) && close($y, +@w[1]);
+				@used[$i] = True; $e = @w[2] // 1; last;
+			}
+			$e
+		});
+	}
+
 	method prune-selected( :@remove ) {
 		my @fit = self.selection(:fit);
 		my @plot = self.selection(:plot);
@@ -224,7 +259,7 @@ class Block is export {
 		}
 		my %left = @slots.grep(*.defined).map(* => True);
 		my %removed = @plot.grep({ !%left{$_} }).map(* => True);
-		my @dataro = @fit.grep({ !%removed{$_} }).map(-> $i { my @a = @!Data[$i].words; @a[2] = 1; @a.join(' ') });
+		my @dataro = @fit.grep({ !%removed{$_} }).map(-> $i { keep-row-error(@!Data[$i]) });
 		my $head = "$!path/data{$!No+1}.dat".IO.lines.head;
 		"$!path/data{$!No+1}ro.dat".IO.spurt: $head ~ "\n" ~ @dataro.join("\n");
 		@!Export-data-removed-outliers = @dataro;

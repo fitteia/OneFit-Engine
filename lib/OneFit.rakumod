@@ -748,6 +748,8 @@ class Engine is export {
 	 	}
 	 	else {
 			@outliers.head = -@outliers.head.abs;
+			# --ro=0 removes nothing: the same fit as without --ro
+			@outliers = () if +@outliers.head == 0;
 		}
 	 }
 	 my @pdfs = 'fit-curves-' <<~<< (1 ... @!blocks.elems) >>~>> '.pdf';
