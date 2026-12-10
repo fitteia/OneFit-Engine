@@ -38,8 +38,16 @@ jobs:
       # the modules bin/onefite loads that Debian does not package, as
       # INSTALL installs them (install-p6-modules): without them the CLI
       # does not compile and t/22 (which runs it) fails
+      # up to three tries: a download from zef's mirrors fails now and then
+      # on the runners ("don't understand https://..."), never the modules
       - name: Raku modules
-        run: zef install --/test Cro::HTTP::Router Pod::To::Man
+        run: |
+          for try in 1 2 3; do
+            zef install --/test Cro::HTTP::Router Pod::To::Man && exit 0
+            echo "zef install failed (try $try), retrying in 20 s"
+            sleep 20
+          done
+          exit 1
 
       - uses: actions/checkout@v5
         with:
