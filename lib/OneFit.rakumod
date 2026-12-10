@@ -540,9 +540,14 @@ class Engine is export {
 	 method hybrid (Bool :$reset = False, Bool :$set = False, Bool :$set-dum = False) {
 		my $nblocks = @!blocks.elems;
 		if $set-dum {
+			# The engine needs two DATA values per block (with one, MIXED and
+			# hybrid fits go wrong): a line with a single value - the
+			# "# DATA dum = N" a plain data file gets, or one written so - gets
+			# a second, 1. Only then: done on every fit and saved, an
+			# unconditional " 1" grew the line by one value per refit.
     		%!engine<Dados> = %!engine<Dados>.subst(
         		/ '#' \s* 'DATA' \s* $<T> = [\w+] \s* '=' \s* $<dum> = [\N*] \n /,
-        		-> $/ { "# DATA {$<T>} = {$<dum>} 1\n" },
+        		-> $/ { $<dum>.Str.words.elems < 2 ?? "# DATA {$<T>} = {$<dum>} 1\n" !! ~$/ },
 				:g
     		);
 			# say %!engine<Dados>;
