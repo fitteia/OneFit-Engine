@@ -214,6 +214,19 @@ else {
     is %r<blocks>[0]<error><code>, 'invalid-uncertainty', 'weighted, it fails the block';
 }
 
+# The stack's labels spread evenly, front and back always (OFE-Go's
+# TestStackLabelsSpreadEvenly): 74 profiles put the last two on top of
+# each other before.
+{
+    use OneFit::InverseLaplace;
+    my @bad = (2..300).grep(-> $n {
+        my @i = OneFit::InverseLaplace::stack-labelled($n);
+        @i.elems != min($n, 10) || @i[0] != 0 || @i[*-1] != $n - 1 ||
+            (1..^@i).first({ my $gap = @i[$_] - @i[$_ - 1]; $gap < 1 || ($n >= 10 && $gap < ($n - 1) div 9) }).defined
+    });
+    is-deeply @bad, [], 'stack labels: at most ten, front and back, evenly spread, for 2 to 300 profiles';
+    is-deeply OneFit::InverseLaplace::stack-labelled(74), (0, 8, 16, 24, 32, 41, 49, 57, 65, 73), 'stack labels: 74 profiles, as OFE-Go';
+}
 # The stack of profiles (OFE-Go's inverse_laplace_stack_test.go is the
 # twin): ordered by a DATA value, each of area 1, back to front, filled.
 if $probe.exitcode == 0 {

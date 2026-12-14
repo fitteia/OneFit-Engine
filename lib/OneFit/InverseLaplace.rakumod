@@ -859,6 +859,14 @@ sub stack-entries(@sources, Int $stack-by) {
     (@entries.List, @warnings.List)
 }
 
+# The profiles labelled: at most ten, spread evenly from the front (0) to
+# the back (n-1), both always, so no two labels are closer than a ninth of
+# the stack. Whole numbers, rounded half up, as OFE-Go's stackLabelled.
+our sub stack-labelled(Int $n) {
+    my $m = min($n, 10);
+    (^$m).map({ (2 * $_ * ($n - 1) + ($m - 1)) div (2 * ($m - 1)) }).List
+}
+
 # profiles-stack(.agr/.eps/.pdf) in $dir from the profiles on @grid, through
 # the parameter file a profile gets, changed for a stack: no frame, no Y
 # scale, ticks out on the bottom axis only, one white-filled line set per
@@ -939,9 +947,7 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     }
     my $text = @lines.join("\n").subst(/^^ (\s* 'string def ') '"[' <-["\n]>* ']"' $$/, { "{$0}\"\"" }, :g);
     die "the plot parameters have no frame to put the sets after" unless $text.contains('    s0 type xy');
-    # Labels: about ten, evenly spread, the last always.
-    my $every = max(1, ceiling($n / 10));
-    my $labels = (^$n).grep({ $_ %% $every || $_ == $n - 1 }).map(-> $i {
+    my $labels = stack-labelled($n).map(-> $i {
         sprintf("with string\n    string on\n    string loctype world\n    string g0\n    string %.6g, %.6g\n" ~
                 "    string color 1\n    string rot 0\n    string font 4\n    string just 0\n    string char size 0.700000\n    string def \"%s\"\n",
                 @grid[*-1] * shift($i) * 1.3e0, $dy * $i, @entries[$i]<label>.subst('"', "'", :g))
