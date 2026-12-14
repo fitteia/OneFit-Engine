@@ -533,9 +533,18 @@ sub input-among-plot-files($input, $dir, @blocks) {
 # Remove the block's plot files before they are drawn again: a name that
 # is a symbolic or hard link to another file is unlinked (only the link
 # goes), so writing it creates a new file and never changes the file it
-# pointed to. OFE-Go's clearPlotFiles is the twin.
+# pointed to. Every name is checked first: if one is a directory or
+# anything else that is not a file or a link, nothing is removed and the
+# block is not drawn (its earlier plots stay). OFE-Go's clearPlotFiles is
+# the twin.
 sub clear-plot-files(IO::Path $dir, Int $id) {
-    for plot-files($id) -> $name {
+    my @names = plot-files($id);
+    for @names -> $name {
+        my $f = $dir.add($name);
+        next if $f.l || !$f.e;
+        die "cannot replace $name: it is not a file" unless $f.f;
+    }
+    for @names -> $name {
         my $f = $dir.add($name);
         next unless $f.l || $f.e;
         $f.unlink or die "cannot replace $name";
