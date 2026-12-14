@@ -1,6 +1,8 @@
 unit module OneFit::InverseLaplace;
 
 use JSON::Fast;
+use OneFit::Engine::Blocks;
+use OneFit::Engine::Axes;
 
 sub finite(Num:D $value --> Bool:D) {
     $value == $value && abs($value) < Inf
@@ -96,6 +98,7 @@ class InversionDesign {
     has $.centered;
     has $.means;
     has $.gram;
+    has $.data-gram;
     has $.differences;
 }
 
@@ -141,6 +144,7 @@ sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $p
             }
         }
     }
+    my num @data-gram = @gram;
     my @d = $penalty eq "slope" ?? (-1e0, 1e0) !! (1e0, -2e0, 1e0);
     for ^($n - @d.elems + 1) -> $i {
         for ^@d.elems -> $j {
@@ -158,10 +162,10 @@ sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $p
     }
     InversionDesign.new(times => @times.Array, sigma => @sigma.Array,
         weights => @weights, kernel => @kernel, centered => @centered,
-        means => @means, gram => @gram, differences => @d, :$weight-sum)
+        means => @means, gram => @gram, data-gram => @data-gram, differences => @d, :$weight-sum)
 }
 
-sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache) {
+sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache, :%upen) {
     my $design = %cache<design>;
     unless $design.defined && $design.times eqv @times.Array && $design.sigma eqv @sigma.Array {
         $design = make-design(@times, @sigma, @grid, $lambda, $baseline, $penalty);
@@ -192,6 +196,96 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
     return Nil unless @rhs.map({ finite($_) }).all;
     my $amplitude = nonnegative(@gram, @rhs, $n);
     return Nil unless $amplitude.defined;
+    return spectrum($design, @signal, @grid, $amplitude, $signal-mean, $lambda) unless %upen;
+    upen($design, @signal, @grid, @rhs, $amplitude, $signal-mean, $lambda, %upen)
+}
+
+# Uniform-penalty smoothing (Borgia, Brown and Fantazzini, J. Magn. Reson.
+# 132 (1998) 65 and 147 (2000) 273): the curvature penalty with one
+# coefficient per grid point, lambda_i = R / (N (beta0 + betaP maxSlope² +
+# betaC maxCurvature²)), the maxima over point i and its neighbours, R the
+# weighted residual sum of squares and N the number of grid points. It
+# starts from the fixed-lambda solution and recomputes the coefficients
+# from each solution until successive solutions differ by less than 1e-3
+# (relative) or 200 passes. beta0 is relative to the signal's largest
+# magnitude. OFE-Go's SolveUpen is the twin.
+sub upen($design, @signal, @grid, @rhs, $start, num $signal-mean, Num:D $lambda, %upen) {
+    my int $n = @grid.elems;
+    my int $rows = $n - 2;
+    my @d := $design.differences;
+    my @data-gram := $design.data-gram;
+    my num $scale = @signal.map(*.abs).max.Num;
+    $scale = 1e0 if $scale == 0;
+    my num $beta0 = %upen<beta0>.Num * $scale * $scale;
+    my num $beta-p = %upen<betaP>.Num;
+    my num $beta-c = %upen<betaC>.Num;
+    my $amplitude = $start;
+    my num @row-lambda = $lambda xx $rows;
+    my int $passes = 0;
+    my Bool $converged = False;
+    while $passes < 200 {
+        my $current = spectrum($design, @signal, @grid, $amplitude, $signal-mean, $lambda);
+        return Nil unless $current.defined;
+        my num $residual = $current<weightedResidualSS>;
+        for ^$rows -> $i {
+            # row i is the curvature at point i+1; its neighbours are
+            # points i..i+2: curvature rows i-1..i+1, slopes i..i+2
+            my num $curv = 0e0;
+            for max($i - 1, 0) .. min($i + 1, $rows - 1) -> $r {
+                my num $c = $amplitude[$r] - 2e0 * $amplitude[$r + 1] + $amplitude[$r + 2];
+                $curv = $c * $c if $c * $c > $curv;
+            }
+            my num $slope = 0e0;
+            for $i .. min($i + 2, $n - 2) -> $b {
+                my num $q = $amplitude[$b + 1] - $amplitude[$b];
+                $slope = $q * $q if $q * $q > $slope;
+            }
+            @row-lambda[$i] = $residual / ($n * ($beta0 + $beta-p * $slope + $beta-c * $curv));
+        }
+        my num @gram = @data-gram;
+        for ^$rows -> $row {
+            for ^@d.elems -> $j {
+                for 0 .. $j -> $k {
+                    @gram[($row + $j) * $n + $row + $k] += @row-lambda[$row] * @d[$j] * @d[$k];
+                }
+            }
+        }
+        for ^$n -> $i {
+            for 0 .. $i -> $j {
+                my num $value = @gram[$i * $n + $j];
+                return Nil unless finite($value);
+                @gram[$j * $n + $i] = $value;
+            }
+        }
+        my $next = nonnegative(@gram, @rhs, $n);
+        return Nil unless $next.defined;
+        $passes++;
+        my num $change = 0e0;
+        my num $size = 0e0;
+        for ^$n -> $j {
+            $change += ($next[$j] - $amplitude[$j]) ** 2;
+            $size += $next[$j] ** 2;
+        }
+        $amplitude = $next;
+        if $change <= 1e-6 * $size {
+            $converged = True;
+            last;
+        }
+    }
+    my %result = spectrum($design, @signal, @grid, $amplitude, $signal-mean, $lambda);
+    return Nil unless %result;
+    %result<upen> = { :$passes, :$converged, lambda => @row-lambda.Array };
+    %result<warnings>.push('upen-not-converged') unless $converged;
+    %result
+}
+
+sub spectrum($design, @signal, @grid, $amplitude, num $signal-mean, Num:D $lambda) {
+    my @weights := $design.weights;
+    my @kernel := $design.kernel;
+    my @means := $design.means;
+    my @d := $design.differences;
+    my int $m = @signal.elems;
+    my int $n = @grid.elems;
     my num $constant = $signal-mean;
     my num $roughness = 0e0;
     for ^$n -> $j {
@@ -222,7 +316,7 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
         @warnings.push('grid-edge-mass');
     }
     {
-        :$amplitude, reconstructed => @reconstructed, residuals => @residuals,
+        amplitude => $amplitude.Array, reconstructed => @reconstructed, residuals => @residuals,
         densityPerDecade => $amplitude.map(* / $width).Array,
         baseline => $constant, :$lambda,
         weightedResidualSS => $residual-ss, roughnessSS => $roughness,
@@ -286,7 +380,8 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
     return block-error(%block, 'insufficient-data', 'need at least three distinct measured times')
         if @times.unique.elems < 3;
     return %block if $list;
-    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>, %settings<penalty>, %cache);
+    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>,
+        %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
     %block{.key} = .value for $solved.pairs;
@@ -299,11 +394,12 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
 sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!,
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
-                   Str:D :$window!, Str:D :$version!) is export {
-    die "give one input file and --time-unit=s, ms or us"
-        unless $path.chars && $time-unit eq any('s', 'ms', 'us');
+                   Str:D :$window!, Str:D :$version!, :%plot, :%upen-betas) is export {
+    die "give one input file; --time-unit, when given, is s, ms or us"
+        unless $path.chars && $time-unit eq any('', 's', 'ms', 'us');
     my %settings = :$bins, :$baseline, :$weights, :$penalty, window => Nil;
-    my %reply = schemaVersion => 1, timeUnit => $time-unit, operation => 'list';
+    my %reply = schemaVersion => 1, operation => 'list';
+    %reply<timeUnit> = $time-unit if $time-unit.chars;
     my @grid;
     unless $list-blocks {
         die "give positive, increasing --min-time and --max-time"
@@ -312,7 +408,17 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    log10($max-time) > log10($min-time);
         die "give finite nonnegative --lambda and choose 8–256 bins"
             unless $lambda.defined && finite($lambda.Num) && $lambda >= 0 && 8 <= $bins <= 256;
-        die "--penalty must be curvature or slope" unless $penalty eq any("curvature", "slope");
+        die "--penalty must be curvature, slope or upen" unless $penalty eq any("curvature", "slope", "upen");
+        if $penalty eq 'upen' {
+            my %upen = beta0 => 1e-4, betaP => 0.05e0, betaC => 0.02e0;
+            %upen{.key} = .value.Num for %upen-betas.pairs;
+            die "the uniform penalty needs a finite positive --upen-beta0 and finite nonnegative --upen-betap and --upen-betac"
+                unless %upen<beta0> > 0 && %upen<betaP> >= 0 && %upen<betaC> >= 0 && %upen.values.map({ finite($_) }).all;
+            %settings<upen> = %upen;
+        }
+        elsif %upen-betas {
+            die "--upen-beta0, --upen-betap and --upen-betac need --penalty=upen";
+        }
         die "--weights must be auto or none" unless $weights eq any('auto', 'none');
         if $window.chars {
             my @bounds = $window.split(',').map({ read-number($_) });
@@ -335,8 +441,10 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         %reply<engine> = { name => 'OFE-Raku', :$version };
     }
     my $contents = $path.IO.slurp;
+    my %engine;
     if $path.IO.extension.lc eq 'json' {
-        my $dados = from-json($contents)<Dados>;
+        %engine = from-json($contents);
+        my $dados = %engine<Dados>;
         die "JSON contains no measured Dados" unless $dados ~~ Str:D && $dados.trim.chars;
         $contents = $dados;
     }
@@ -355,11 +463,205 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         }
     }
     my @results;
+    my @chunks;
     my %cache;
     for @sources.kv -> $i, $rows {
         next if %ids && !%ids{$i + 1};
         @results.push(read-block($i + 1, $rows, :%settings, :list($list-blocks), :@grid, :%cache));
+        @results.tail<unit> = time-unit($time-unit, $rows, %engine, @results.elems - 1);
+        @chunks.push($rows);
     }
     %reply<blocks> = @results.Array;
+    if %plot<dir> && !$list-blocks {
+        %plot<num> = (%engine<Num> // '').Str ~~ /^ \d+ $/ && %engine<Num>.Int > 1 ?? %engine<Num>.Int !! 100
+            unless %plot<num>;
+        my @drawn = (^@results).grep({ @results[$_]<status> eq 'ok' })
+                               .map({ %( block => @results[$_], chunk => @chunks[$_], position => $_ ) });
+        %reply<plotWarnings> = write-plots(%engine, @grid, @results.elems, @drawn, %plot).Array;
+    }
     say to-json(%reply);
+}
+
+# The inverse Laplace plots, drawn as a fit draws its blocks: the block's
+# graph settings and the plot options make fit{ID}.agr-par, plot-go draws
+# fit-curves-{ID}.agr/.eps/.pdf (the measured points and the reconstructed
+# decay), fit-residues-{ID}.res keeps the residues in the fits' format,
+# and profile-{ID}.agr/.pdf draws the relaxation-time profile in the same
+# style. Files are named by block ID. A failure is a warning: the solution
+# is already in the JSON. OFE-Go's inverse_laplace_plot.go is the twin.
+sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
+    my @warnings;
+    my $dir = %opt<dir>.IO;
+    $dir.mkdir;
+    my $probe = run 'plot-go', '-version', :out, :err;
+    $probe.out.slurp(:close); $probe.err.slurp(:close);
+    return ('plots not written: plot-go not found',) unless $probe.exitcode == 0;
+    my %own;
+    for <Xmin Xmax Ymin Ymax> -> $key {
+        my @a = (%engine{$key} // '').Str.split(',');
+        @a.push(|(@a.tail xx ($selected - @a.elems))) if @a.elems < $selected;
+        %own{$key} = @a.join('\\,').split(/<[\\]>+ <[,]>/).Array;
+    }
+    for @blocks -> %pb {
+        my %b := %pb<block>;
+        my $id = %b<id>;
+        my $chunk = %pb<chunk>;
+        $chunk = "# DATA \n# TAG = { %b<tag>.chars ?? %b<tag> !! "block$id" }\n" ~ $chunk
+            unless $chunk ~~ / '#' \s* DATA /;
+        my $k = %pb<position>;
+        try {
+            my $gb = Block.new.No($k).read($chunk, :quiet, :ssz(%engine<SymbSize>)).path(~$dir);
+            $gb.Graph.path(~$dir);
+            my %limits = <Xmin Xmax Ymin Ymax>.map: -> $key {
+                my $v = %own{$key}[$k];
+                $key => ($v.defined && $v.Str.chars && $v.Numeric ~~ Real ?? $v !! Nil)
+            };
+            $gb.scale-axes(|%limits, :logx(%opt<logx>), :logy(%opt<logy>),
+                           :autox(%opt<autox>), :autoy(%opt<autoy>),
+                           :x(%b<times>.List), :y(%b<observed>.List));
+            $gb.Graph.Xaxis.scale(min => %b<times>.min, max => %b<times>.max, nt => 5, :auto)
+                if !(%engine<Xmin> // '').Str.chars && !(%engine<Xmax> // '').Str.chars && !%opt<autox> && $gb.Graph.Xaxis.auto;
+            $gb.Graph.Yaxis.scale(min => %b<observed>.min, max => %b<observed>.max, nt => 5, :auto)
+                if !(%engine<Ymin> // '').Str.chars && !(%engine<Ymax> // '').Str.chars && !%opt<autoy> && $gb.Graph.Yaxis.auto;
+            $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
+            $gb.No($id - 1);
+            write-decay($gb, %b, @grid, %opt, $dir);
+            write-profile($gb, %b, @grid, $dir);
+            CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
+        }
+    }
+    @warnings.List
+}
+
+# The error bars a fit would draw: each point's own uncertainty (1 without
+# one, the weight the inversion gave it), times sqrt(chi2/ndf) with
+# --reduced-chi2. The inversion has no parameter count: ndf = points - 1.
+sub plot-errors(%b, Bool $reduced) {
+    my @sigma = %b<sigma> ?? %b<sigma>.List !! (1e0 xx %b<times>.elems);
+    my $chi2 = [+] (^@sigma).map({ (%b<residuals>[$_] / @sigma[$_]) ** 2 });
+    return @sigma unless $reduced && @sigma.elems > 1;
+    my $scale = sqrt($chi2 / (@sigma.elems - 1));
+    @sigma.map(* * $scale).List
+}
+
+sub model(%b, @grid, $t) {
+    %b<baseline> + [+] (^@grid).map({ %b<amplitude>[$_] * exp(-$t / @grid[$_]) })
+}
+
+# The decay curve spans the X axis as a fit's own curve does: num points,
+# logarithmically spaced on a logarithmic axis.
+sub curve-times($axis, @data, Int $num is copy) {
+    my ($lo, $hi) = @data.min, @data.max;
+    $lo = $axis.h<min>.Num if $axis.h<min>.defined && (try $axis.h<min>.Num).defined;
+    $hi = $axis.h<max>.Num if $axis.h<max>.defined && (try $axis.h<max>.Num).defined;
+    my $log = $axis.h<type>.lc.starts-with('log');
+    if $log && $lo <= 0 {
+        my @pos = @data.grep(* > 0);
+        $lo = @pos ?? @pos.min !! 1;
+    }
+    $num = 100 if $num < 2;
+    (^$num).map(-> $i {
+        my $f = $i / ($num - 1);
+        $log && $lo > 0 && $hi > $lo ?? exp(log($lo) + $f * (log($hi) - log($lo))) !! $lo + $f * ($hi - $lo)
+    }).List
+}
+
+sub plot-go(IO::Path $dir, Str $data, Str $base, Str $par) {
+    for <EPS PDF> -> $device {
+        my @args = '-settype', 'xydy', $data, '-nxy', $base, '-param', $par,
+                   '-hdevice', $device, '-hardcopy', '-printfile', $base ~ '.' ~ $device.lc;
+        @args.append('-saveall', "$base.agr") if $device eq 'EPS';
+        my $p = run 'plot-go', |@args, :cwd($dir), :out, :err;
+        my $out = $p.out.slurp(:close) ~ $p.err.slurp(:close);
+        die "plot-go: exit { $p.exitcode }: { $out.trim }" unless $p.exitcode == 0;
+    }
+}
+
+sub write-decay($gb, %b, @grid, %opt, IO::Path $dir) {
+    my $id = %b<id>;
+    my $base = "fit-curves-$id";
+    $gb.Graph.gph = $base;
+    $dir.add($base).spurt: "#Curvas teoricas para data$id.dat (inverse Laplace)\n" ~
+        curve-times($gb.Graph.Xaxis, %b<times>.List, %opt<num>.Int)
+            .map({ my $y = model(%b, @grid, $_); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
+    $gb.write-agr(:path(~$dir));
+    my @errs = plot-errors(%b, ?%opt<reduced-chi2>);
+    my $data = "data-inverse-laplace-$id.dat";
+    $dir.add($data).spurt: (^%b<times>.elems).map({ sprintf("%.10g %.10g %.10g\n", %b<times>[$_], %b<observed>[$_], @errs[$_]) }).join;
+    $dir.add("fit-residues-$id.res").spurt: "# Data and Theoretical values: exp_x exp_y theo_y diff\n" ~
+        (^%b<times>.elems).map({ sprintf("%e %e %e %e\n", %b<times>[$_], %b<observed>[$_], %b<reconstructed>[$_], %b<residuals>[$_]) }).join;
+    LEAVE { $dir.add($data).unlink if $dir.add($data).e }
+    plot-go($dir, $data, $base, "fit$id.agr-par");
+}
+
+sub copy-axis($from, Str $tag) {
+    my $axis = Axis.new.read("# $tag Normal 0 1 1 1 decimal 0 x");
+    $axis.h{$_} = $from.h{$_} for $from.h.keys;
+    $axis
+}
+
+sub write-profile($gb, %b, @grid, IO::Path $dir) {
+    my $id = %b<id>;
+    my $label = 'relaxation time';
+    $label ~= " ({ %b<unit>.subst('µ', '\xm\f{}', :g) })" if %b<unit>.chars;
+    my $x = copy-axis($gb.Graph.Xaxis, 'XAXIS');
+    $x.h<type label format precision> = 'Logarithmic', $label, 'power', '0';
+    $x.auto(True);
+    $x.scale(min => @grid[0], max => @grid[*-1], nt => 5, :auto);
+    my $y = copy-axis($gb.Graph.Yaxis, 'YAXIS');
+    $y.h<type label> = 'Normal', 'amplitude per decade';
+    $y.auto(True);
+    my ($lo, $hi) = %b<densityPerDecade>.min, %b<densityPerDecade>.max;
+    $y.scale(min => min(0, $lo), max => $hi, nt => 5, :auto);
+    $y.h<min> = 0 if $lo >= 0; # a profile is nonnegative: no empty band below zero
+    my $base = "profile-$id";
+    my $graph = $gb.Graph;
+    my ($gx, $gy, $gph, @curves) = $graph.Xaxis, $graph.Yaxis, $graph.gph, |$graph.Curves;
+    $graph.Xaxis = $x;
+    $graph.Yaxis = $y;
+    $graph.gph = $base;
+    $graph.Curves = (%( |$graph.Curves[0], errorbars => 'off' ),);
+    $dir.add($base).spurt: "#relaxation-time profile\n" ~
+        (^@grid).map({ sprintf("%.10g %e\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
+    my $data = "data-profile-$id.dat";
+    $dir.add($data).spurt: (^@grid).map({ sprintf("%.10g %.10g 0\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
+    LEAVE {
+        $dir.add($data).unlink if $dir.add($data).e;
+        $graph.Xaxis = $gx; $graph.Yaxis = $gy; $graph.gph = $gph; $graph.Curves = @curves;
+    }
+    my $decay-par = $dir.add("fit$id.agr-par").slurp;
+    $gb.write-agr(:path(~$dir));
+    my $par = "profile$id.agr-par";
+    # write-agr names it after the block, as the decay's: keep the decay's.
+    $dir.add("fit$id.agr-par").rename($dir.add($par));
+    $dir.add("fit$id.agr-par").spurt: $decay-par;
+    # The profile's points are many and close: draw only its line.
+    $dir.add($par).spurt: $dir.add($par).slurp.subst(/^^ (\s* '@'? \s* 's0 symbol ') \d+ $$/, { "{$0}0" }, :g);
+    plot-go($dir, $data, $base, $par);
+}
+
+# The unit of a block's recorded times: --time-unit when given, else the one
+# its X axis is labelled with, as the user set it when preparing the data -
+# the block's own # XAXIS label, else the engine's Xname (its entry for the
+# block's position among the selected blocks) - written in parentheses at
+# the label's end, as in "\xt\f{} (s)". A label in arbitrary units ("x axis
+# (a.u)", the default) or without parentheses gives no unit. The unit only
+# labels results: times are used as they are. OFE-Go's inversionUnit.
+sub time-unit(Str $explicit, Str $chunk, %engine, Int $position --> Str) {
+    return 'µs' if $explicit eq 'us';
+    return $explicit if $explicit.chars;
+    for $chunk.lines -> $line {
+        my @words = $line.words;
+        if @words.elems > 1 && @words[0] eq '#' && @words[1] eq 'XAXIS' {
+            return label-unit(@words.elems > 9 ?? @words[9..*].join(' ') !! '');
+        }
+    }
+    my @names = (%engine<Xname> // '').Str.split(/ '\\'+ ',' /);
+    label-unit(@names[min($position, @names.end)])
+}
+
+sub label-unit(Str $label --> Str) {
+    return '' unless $label ~~ / '(' (<-[()]>*) ')' \s* $ /;
+    my $unit = $0.Str.trim;
+    $unit ~~ m:i/^ [ 'a' '.'? \s* 'u' '.'? | 'arb' '.'? \s* 'unit' 's'? | 'u' '.'? \s* 'a' '.'? ] $/ ?? '' !! $unit
 }

@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-14" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: 85490bf5d90665c0
+.\" source: 74e6c17a71a4e7ef
 
 
 
@@ -25,7 +25,7 @@ onefite fit INPUT\-FILE [OPTIONS]
 onefite fit FIT FIT \&.\&.\&. | @JOBS\-FILE [OPTIONS]
 onefite random FUNCTION [DATA\-FILE \&.\&.\&.] [OPTIONS]
 onefite plot INPUT\-FILE [OPTIONS]
-onefite inverse\-laplace \-\-time\-unit=UNIT [OPTIONS] INPUT\-FILE
+onefite inverse\-laplace [\-\-time\-unit=UNIT] [OPTIONS] INPUT\-FILE
 
 onefite list [models|aliases] [\-\-quiet]
 onefite help MODEL [KEY] [\-\-quiet]
@@ -770,7 +770,7 @@ Report the supported Inverse Laplace protocol
 sub MAIN (
 	"inverse\-laplace",
 	Str:D $input, # text file or saved OFE JSON
-	Str :$time\-unit!, # measured time unit (s, ms or us)
+	Str :$time\-unit = "", # measured time unit, s, ms or us (default: from each block's X\-axis label)
 	Bool :$json = Bool::True, # JSON output (the default)
 	Bool :$list\-blocks = Bool::False, # inspect measured blocks without solving
 	Str :$blocks = "", # comma\-separated source block IDs
@@ -779,9 +779,22 @@ sub MAIN (
 	Numeric :$max\-time, # maximum relaxation time
 	Int :$bins = 96, # number of logarithmic grid bins
 	Bool :$baseline = Bool::False, # fit a constant baseline
-	Str :$penalty = "curvature", # smoothing penalty: curvature or slope
+	Str :$penalty = "curvature", # smoothing penalty: curvature, slope or upen (uniform penalty: per\-point curvature coefficients, starting from \-\-lambda)
+	Numeric :$upen\-beta0, # uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with \-\-penalty=upen)
+	Numeric :$upen\-betap, # uniform penalty weight of the local slope (with \-\-penalty=upen)
+	Numeric :$upen\-betac, # uniform penalty weight of the local curvature (with \-\-penalty=upen)
 	Str :$weights = "auto", # use measured uncertainties or none
 	Numeric :$lambda, # nonnegative smoothing coefficient
+	Str :$plot\-dir = "", # draw each solved block, as a fit draws it, into this folder
+	Bool :$logx = Bool::False, # logarithmic X axis (with \-\-plot\-dir)
+	Bool :$logy = Bool::False, # logarithmic Y axis (with \-\-plot\-dir)
+	Bool :$logxy = Bool::False, # logarithmic X and Y axes (with \-\-plot\-dir)
+	Bool :$autox = Bool::False, # auto\-scale the X axis from the block's data (with \-\-plot\-dir)
+	Bool :$autoy = Bool::False, # auto\-scale the Y axis from the block's data (with \-\-plot\-dir)
+	Bool :$autoxy = Bool::False, # auto\-scale both axes (with \-\-plot\-dir)
+	Bool :$error\-bars = Bool::False, # draw error bars (with \-\-plot\-dir)
+	Bool :$reduced\-chi2 = Bool::False, # draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
+	Int :$num = 0, # points of the drawn decay curve (default: the engine's Num, else 100)
 )
 
 .EE
@@ -794,10 +807,10 @@ Analyse measured magnetization decays with fixed smoothing
 .PP
 text file or saved OFE JSON
 
-.SS class Str :$time-unit!
+.SS class Str :$time-unit = ""
 
 .PP
-measured time unit (s, ms or us)
+measured time unit, s, ms or us (default: from each block's X\-axis label)
 
 .SS class Bool :$json = Bool::True
 
@@ -842,7 +855,22 @@ fit a constant baseline
 .SS class Str :$penalty = "curvature"
 
 .PP
-smoothing penalty: curvature or slope
+smoothing penalty: curvature, slope or upen (uniform penalty: per\-point curvature coefficients, starting from \-\-lambda)
+
+.SS class Numeric :$upen-beta0
+
+.PP
+uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with \-\-penalty=upen)
+
+.SS class Numeric :$upen-betap
+
+.PP
+uniform penalty weight of the local slope (with \-\-penalty=upen)
+
+.SS class Numeric :$upen-betac
+
+.PP
+uniform penalty weight of the local curvature (with \-\-penalty=upen)
 
 .SS class Str :$weights = "auto"
 
@@ -853,6 +881,56 @@ use measured uncertainties or none
 
 .PP
 nonnegative smoothing coefficient
+
+.SS class Str :$plot-dir = ""
+
+.PP
+draw each solved block, as a fit draws it, into this folder
+
+.SS class Bool :$logx = Bool::False
+
+.PP
+logarithmic X axis (with \-\-plot\-dir)
+
+.SS class Bool :$logy = Bool::False
+
+.PP
+logarithmic Y axis (with \-\-plot\-dir)
+
+.SS class Bool :$logxy = Bool::False
+
+.PP
+logarithmic X and Y axes (with \-\-plot\-dir)
+
+.SS class Bool :$autox = Bool::False
+
+.PP
+auto\-scale the X axis from the block's data (with \-\-plot\-dir)
+
+.SS class Bool :$autoy = Bool::False
+
+.PP
+auto\-scale the Y axis from the block's data (with \-\-plot\-dir)
+
+.SS class Bool :$autoxy = Bool::False
+
+.PP
+auto\-scale both axes (with \-\-plot\-dir)
+
+.SS class Bool :$error-bars = Bool::False
+
+.PP
+draw error bars (with \-\-plot\-dir)
+
+.SS class Bool :$reduced-chi2 = Bool::False
+
+.PP
+draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
+
+.SS class Int :$num = 0
+
+.PP
+points of the drawn decay curve (default: the engine's Num, else 100)
 
 .SS sub MAIN
 
