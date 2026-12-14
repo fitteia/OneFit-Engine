@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-14" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: 41b439879fbd653a
+.\" source: 85490bf5d90665c0
 
 
 
@@ -134,7 +134,7 @@ onefite plot INPUT\-FILE [OPTIONS]
 Render plots from an existing \&.json or \&.sav file without fitting\&. Every parameter is written out as fixed before this runs, regardless of its own saved free/fixed state, so a still\-free parameter is evaluated at its saved value rather than re\-optimized\&. The command creates a work directory named after INPUT\-FILE and packages the plot results\&. plot only understands the auto\-scale/log\-scale flags, \-\-Num/\-\-npts, and \-\-work\-folder \- it has no \-\-quiet, \-\-save\-to, or any fit\-quality option\&.
 .SS Inverse Laplace
 
-Analyse measured magnetization decays in a text file or in an OFE JSON\&. Use \-\-list\-blocks to inspect the available blocks\&. For fixed smoothing, give a positive relaxation\-time range with \-\-min\-time and \-\-max\-time and a nonnegative \-\-lambda\&. Results are returned as JSON\&.
+Analyse measured magnetization decays in a text file or in an OFE JSON\&. Use \-\-list\-blocks to inspect the available blocks\&. For fixed smoothing, give a positive relaxation\-time range with \-\-min\-time and \-\-max\-time and a nonnegative \-\-lambda\&. \-\-penalty chooses curvature (the default) or slope smoothing\&. Results are returned as JSON\&.
 .SS convert
 
 .RS 4m
@@ -779,6 +779,7 @@ sub MAIN (
 	Numeric :$max\-time, # maximum relaxation time
 	Int :$bins = 96, # number of logarithmic grid bins
 	Bool :$baseline = Bool::False, # fit a constant baseline
+	Str :$penalty = "curvature", # smoothing penalty: curvature or slope
 	Str :$weights = "auto", # use measured uncertainties or none
 	Numeric :$lambda, # nonnegative smoothing coefficient
 )
@@ -837,6 +838,11 @@ number of logarithmic grid bins
 
 .PP
 fit a constant baseline
+
+.SS class Str :$penalty = "curvature"
+
+.PP
+smoothing penalty: curvature or slope
 
 .SS class Str :$weights = "auto"
 

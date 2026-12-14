@@ -181,7 +181,8 @@ no C<--quiet>, C<--save-to>, or any fit-quality option.
 Analyse measured magnetization decays in a text file or in an OFE JSON.
 Use C<--list-blocks> to inspect the available blocks. For fixed smoothing,
 give a positive relaxation-time range with C<--min-time> and C<--max-time>
-and a nonnegative C<--lambda>. Results are returned as JSON.
+and a nonnegative C<--lambda>. C<--penalty> chooses curvature (the
+default) or slope smoothing. Results are returned as JSON.
 
 =head2 convert
 
@@ -904,17 +905,18 @@ multi MAIN('inverse-laplace',
     Numeric :$max-time,               #= maximum relaxation time
     Int :$bins = 96,                   #= number of logarithmic grid bins
     Bool :$baseline = False,           #= fit a constant baseline
+    Str :$penalty = 'curvature',      #= smoothing penalty: curvature or slope
     Str :$weights = 'auto',           #= use measured uncertainties or none
     Numeric :$lambda,                 #= nonnegative smoothing coefficient
 ) {
     die "JSON is the supported output format" unless $json;
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
-            $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' ||
+            $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' || $penalty ne 'curvature' ||
             $lambda.defined);
     my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
-        :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$lambda, :$version);
+        :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$penalty, :$lambda, :$version);
 }
 
 #| Get onefite usage help

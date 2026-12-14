@@ -87,7 +87,7 @@ sub nonnegative(@gram, @rhs, int $n) {
     Nil
 }
 
-sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline) {
+sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty) {
     my int $m = @times.elems;
     my int $n = @grid.elems;
     my num @weights = 1e0 xx $m;
@@ -135,9 +135,9 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
             }
         }
     }
-    my @d = 1e0, -2e0, 1e0;
-    for ^($n - 2) -> $i {
-        for ^3 -> $j {
+    my @d = $penalty eq "slope" ?? (-1e0, 1e0) !! (1e0, -2e0, 1e0);
+    for ^($n - @d.elems + 1) -> $i {
+        for ^@d.elems -> $j {
             for 0 .. $j -> $k {
                 @gram[($i + $j) * $n + $i + $k] += $lambda * @d[$j] * @d[$k];
             }
@@ -157,10 +157,11 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
     my num $roughness = 0e0;
     for ^$n -> $j {
         $constant -= @means[$j] * $amplitude[$j];
-        if $j >= 2 {
-            my num $difference = $amplitude[$j] - 2 * $amplitude[$j - 1] + $amplitude[$j - 2];
-            $roughness += $difference * $difference;
-        }
+    }
+    for ^($n - @d.elems + 1) -> $i {
+        my num $difference = 0e0;
+        for @d.kv -> $j, $value { $difference += $value * $amplitude[$i + $j] }
+        $roughness += $difference * $difference;
     }
     my @reconstructed;
     my @residuals;
@@ -246,7 +247,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid) {
     return block-error(%block, 'insufficient-data', 'need at least three distinct measured times')
         if @times.unique.elems < 3;
     return %block if $list;
-    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>);
+    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>, %settings<penalty>);
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
     %block{.key} = .value for $solved.pairs;
@@ -257,12 +258,12 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid) {
 }
 
 sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
-                   Str:D :$blocks!, Str:D :$weights!, Bool:D :$baseline!,
+                   Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!,
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
                    Str:D :$window!, Str:D :$version!) is export {
     die "give one input file and --time-unit=s, ms or us"
         unless $path.chars && $time-unit eq any('s', 'ms', 'us');
-    my %settings = :$bins, :$baseline, :$weights, window => Nil;
+    my %settings = :$bins, :$baseline, :$weights, :$penalty, window => Nil;
     my %reply = schemaVersion => 1, timeUnit => $time-unit, operation => 'list';
     my @grid;
     unless $list-blocks {
@@ -272,6 +273,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    log10($max-time) > log10($min-time);
         die "give finite nonnegative --lambda and choose 8–256 bins"
             unless $lambda.defined && finite($lambda.Num) && $lambda >= 0 && 8 <= $bins <= 256;
+        die "--penalty must be curvature or slope" unless $penalty eq any("curvature", "slope");
         die "--weights must be auto or none" unless $weights eq any('auto', 'none');
         if $window.chars {
             my @bounds = $window.split(',').map({ read-number($_) });
