@@ -148,6 +148,32 @@ if $probe.exitcode == 0 {
         ok @names.grep({ $lp.add($_).l || !$lp.add($_).f }) == 0, "$kind links: each plot file is a new file";
         is-deeply %r<plotWarnings>.List, (), "$kind links: drawn without warnings";
     }
+
+    # Codex audit: a directory at a plot file name was replaced (empty) or
+    # stopped the redraw after earlier plots were removed. Every name is
+    # checked first (OFE-Go's TestInversionPlotsKeepDirectoriesAndEarlierPlots
+    # is the twin).
+    for <fit-curves-1.pdf profile-1> -> $blocked {
+        my $bd = $*TMPDIR.add("ofe-inverse-laplace-dir-$*PID");
+        my $bp = $bd.add('plots');
+        LEAVE { try run 'rm', '-rf', $bd.Str }
+        $bp.mkdir;
+        $bd.add('input.dat').spurt($plain);
+        my @args = $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4',
+            '--max-time=10', "--plot-dir=$bp", $bd.add('input.dat').Str;
+        my $q = run |@args, :out, :err; $q.out.slurp(:close); $q.err.slurp(:close);
+        $bp.add($blocked).unlink;
+        $bp.add($blocked).mkdir;
+        $bp.add($blocked).add('inside').spurt('keep') if $blocked eq 'profile-1';
+        my %before = $bp.dir.grep(*.f).map({ .basename => .slurp(:bin).list.join(',') });
+        $q = run |@args, :out, :err;
+        my %q = from-json($q.out.slurp(:close)); $q.err.slurp(:close);
+        ok %q<plotWarnings>.elems == 1 && %q<plotWarnings>[0].contains($blocked) && %q<blocks>[0]<status> eq 'ok',
+            "a directory at $blocked: one warning naming it, the result kept";
+        ok $bp.add($blocked).d, "a directory at $blocked is kept";
+        ok %before.elems == 10 && %before.pairs.grep({ !$bp.add(.key).f || $bp.add(.key).slurp(:bin).list.join(',') ne .value }) == 0,
+            "a directory at $blocked: the earlier plots are untouched";
+    }
 }
 else {
     skip 'plot-go not on PATH', 1;
