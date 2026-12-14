@@ -542,6 +542,7 @@ sub clear-plot-files(IO::Path $dir, Int $id) {
     for @names -> $name {
         my $f = $dir.add($name);
         next if $f.l || !$f.e;
+        die "cannot replace $name: it is a directory" if $f.d;
         die "cannot replace $name: it is not a file" unless $f.f;
     }
     for @names -> $name {
