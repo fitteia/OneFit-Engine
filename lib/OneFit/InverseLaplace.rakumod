@@ -87,7 +87,19 @@ sub nonnegative(@gram, @rhs, int $n) {
     Nil
 }
 
-sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty) {
+class InversionDesign {
+    has $.times;
+    has $.sigma;
+    has $.weights;
+    has $.weight-sum;
+    has $.kernel;
+    has $.centered;
+    has $.means;
+    has $.gram;
+    has $.differences;
+}
+
+sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty) {
     my int $m = @times.elems;
     my int $n = @grid.elems;
     my num @weights = 1e0 xx $m;
@@ -98,15 +110,11 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
     }
     my num @kernel = 0e0 xx ($m * $n);
     my num @means = 0e0 xx $n;
-    my num $signal-mean = 0e0;
     my num $weight-sum = 0e0;
     loop (my int $i = 0; $i < $m; $i++) {
         my num $time = @times[$i];
         my num $w2 = @weights[$i] * @weights[$i];
-        if $baseline {
-            $weight-sum += $w2;
-            $signal-mean += $w2 * @signal[$i];
-        }
+        $weight-sum += $w2 if $baseline;
         loop (my int $j = 0; $j < $n; $j++) {
             my num $tau = @grid[$j];
             my num $k = exp(-$time / $tau);
@@ -115,23 +123,21 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
         }
     }
     if $baseline {
-        $signal-mean /= $weight-sum;
         for ^$n -> $j { @means[$j] /= $weight-sum }
     }
 
-    # Weighted centring removes the free baseline before the NNLS solve.
+    # The design and its Gram matrix depend on the sampling and settings.
+    # A sequence of measured signals with the same sampling can reuse them.
     my num @gram = 0e0 xx ($n * $n);
-    my num @rhs = 0e0 xx $n;
-    my num @row = 0e0 xx $n;
+    my num @centered = 0e0 xx ($m * $n);
     loop (my int $r = 0; $r < $m; $r++) {
         my num $w = @weights[$r];
-        my num $y = $w * (@signal[$r] - $signal-mean);
+        my int $offset = $r * $n;
         loop (my int $j = 0; $j < $n; $j++) {
-            my num $v = $w * (@kernel[$r * $n + $j] - @means[$j]);
-            @row[$j] = $v;
-            @rhs[$j] += $v * $y;
+            my num $v = $w * (@kernel[$offset + $j] - @means[$j]);
+            @centered[$offset + $j] = $v;
             loop (my int $k = 0; $k <= $j; $k++) {
-                @gram[$j * $n + $k] += $v * @row[$k];
+                @gram[$j * $n + $k] += $v * @centered[$offset + $k];
             }
         }
     }
@@ -144,13 +150,46 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
         }
     }
     for ^$n -> $i {
-        return Nil unless finite(@rhs[$i]);
         for 0 .. $i -> $j {
             my num $value = @gram[$i * $n + $j];
             return Nil unless finite($value);
             @gram[$j * $n + $i] = $value;
         }
     }
+    InversionDesign.new(times => @times.Array, sigma => @sigma.Array,
+        weights => @weights, kernel => @kernel, centered => @centered,
+        means => @means, gram => @gram, differences => @d, :$weight-sum)
+}
+
+sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache) {
+    my $design = %cache<design>;
+    unless $design.defined && $design.times eqv @times.Array && $design.sigma eqv @sigma.Array {
+        $design = make-design(@times, @sigma, @grid, $lambda, $baseline, $penalty);
+        return Nil unless $design.defined;
+        %cache<design> = $design;
+    }
+    my @weights := $design.weights;
+    my @kernel := $design.kernel;
+    my @centered := $design.centered;
+    my @means := $design.means;
+    my @gram := $design.gram;
+    my @d := $design.differences;
+    my int $m = @times.elems;
+    my int $n = @grid.elems;
+    my num $signal-mean = 0e0;
+    if $baseline {
+        for ^$m -> $i { $signal-mean += @weights[$i] * @weights[$i] * @signal[$i] }
+        $signal-mean /= $design.weight-sum;
+    }
+    my num @rhs = 0e0 xx $n;
+    loop (my int $r = 0; $r < $m; $r++) {
+        my num $y = @weights[$r] * (@signal[$r] - $signal-mean);
+        my int $offset = $r * $n;
+        loop (my int $j = 0; $j < $n; $j++) {
+            @rhs[$j] += @centered[$offset + $j] * $y;
+        }
+    }
+    return Nil unless @rhs.map({ finite($_) }).all;
     my $amplitude = nonnegative(@gram, @rhs, $n);
     return Nil unless $amplitude.defined;
     my num $constant = $signal-mean;
@@ -204,7 +243,7 @@ sub block-error(%block, Str:D $code, Str:D $message) {
     %block
 }
 
-sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid) {
+sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cache) {
     my $tag = '';
     for $text.lines -> $line {
         if $line ~~ /^ \s* '#' \s* TAG \s* '=' (.*) $/ {
@@ -247,7 +286,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid) {
     return block-error(%block, 'insufficient-data', 'need at least three distinct measured times')
         if @times.unique.elems < 3;
     return %block if $list;
-    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>, %settings<penalty>);
+    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>, %settings<penalty>, %cache);
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
     %block{.key} = .value for $solved.pairs;
@@ -316,9 +355,10 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         }
     }
     my @results;
+    my %cache;
     for @sources.kv -> $i, $rows {
         next if %ids && !%ids{$i + 1};
-        @results.push(read-block($i + 1, $rows, :%settings, :list($list-blocks), :@grid));
+        @results.push(read-block($i + 1, $rows, :%settings, :list($list-blocks), :@grid, :%cache));
     }
     %reply<blocks> = @results.Array;
     say to-json(%reply);
