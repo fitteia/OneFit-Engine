@@ -24,6 +24,7 @@ onefite fit INPUT-FILE [OPTIONS]
 onefite fit FIT FIT ... | @JOBS-FILE [OPTIONS]
 onefite random FUNCTION [DATA-FILE ...] [OPTIONS]
 onefite plot INPUT-FILE [OPTIONS]
+onefite inverse-laplace --time-unit=UNIT [OPTIONS] INPUT-FILE
 
 onefite list [models|aliases] [--quiet]
 onefite help MODEL [KEY] [--quiet]
@@ -174,6 +175,13 @@ value rather than re-optimized. The command creates a work directory named
 after INPUT-FILE and packages the plot results. C<plot> only understands the
 auto-scale/log-scale flags, C<--Num>/C<--npts>, and C<--work-folder> - it has
 no C<--quiet>, C<--save-to>, or any fit-quality option.
+
+=head2 Inverse Laplace
+
+Analyse measured magnetization decays in a text file or in an OFE JSON.
+Use C<--list-blocks> to inspect the available blocks. For fixed smoothing,
+give a positive relaxation-time range with C<--min-time> and C<--max-time>
+and a nonnegative C<--lambda>. Results are returned as JSON.
 
 =head2 convert
 
@@ -830,6 +838,7 @@ use OneFit::Engine::Stpfiles;
 use OneFit::Engine::Import;
 use OneFit::Engine::Archive;
 use OneFit::Batch;
+use OneFit::InverseLaplace;
 use Pod::To::Text;
 use Pod::To::Man;
 use Test;
@@ -875,6 +884,37 @@ sub c-code-root() {
 sub catalog-file() {
     my $generated = "{ c-code-root() }/META-CATALOG.json";
     return $generated.IO.f ?? $generated !! "{ c-code-root() }/META-C.json";
+}
+
+#| Report the supported Inverse Laplace protocol
+multi MAIN('inverse-laplace', Bool :$protocol-version!) {
+    die "--protocol-version must be true" unless $protocol-version;
+    say 1;
+}
+
+#| Analyse measured magnetization decays with fixed smoothing
+multi MAIN('inverse-laplace',
+    Str:D $input,                     #= text file or saved OFE JSON
+    Str :$time-unit!,                 #= measured time unit (s, ms or us)
+    Bool :$json = True,                #= JSON output (the default)
+    Bool :$list-blocks = False,        #= inspect measured blocks without solving
+    Str :$blocks = '',                #= comma-separated source block IDs
+    Str :$window = '',                #= measured time window MIN,MAX
+    Numeric :$min-time,               #= minimum relaxation time
+    Numeric :$max-time,               #= maximum relaxation time
+    Int :$bins = 96,                   #= number of logarithmic grid bins
+    Bool :$baseline = False,           #= fit a constant baseline
+    Str :$weights = 'auto',           #= use measured uncertainties or none
+    Numeric :$lambda,                 #= nonnegative smoothing coefficient
+) {
+    die "JSON is the supported output format" unless $json;
+    die "only --time-unit and --json are used with --list-blocks"
+        if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
+            $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' ||
+            $lambda.defined);
+    my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
+    inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
+        :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$lambda, :$version);
 }
 
 #| Get onefite usage help

@@ -14,6 +14,7 @@
   "provides": {
     "OneFit": "lib/OneFit.rakumod",
     "OneFit::Batch": "lib/OneFit/Batch.rakumod",
+    "OneFit::InverseLaplace": "lib/OneFit/InverseLaplace.rakumod",
     "OneFit::Condition": "lib/OneFit/Condition.rakumod",
     "OneFit::SAV": "lib/OneFit/SAV.rakumod",
     "OneFit::Engine::Agrs": "lib/OneFit/Engine/Agrs.rakumod",
