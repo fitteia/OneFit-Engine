@@ -105,6 +105,26 @@ if $probe.exitcode == 0 {
     ok $a.contains('s0 symbol size 1.7'), 'the symbol size is used';
     ok $a ~~ / ^^ \s* '0.001' \s+ \S+ \s+ '0.02' $$ /, 'unweighted, the measured uncertainty is the error bar';
     ok $aplots.add('profile-1.agr').slurp.contains('label "relaxation time (s)"'), "the profile's unit is the decay's";
+
+    # Codex audit: with --plot-dir the input's own folder, an input named
+    # as the old temporary points file was overwritten and removed. And a
+    # plain, untagged two-column file is drawn whole, without warnings
+    # (undefined limits once gave an infinite tick precision).
+    my $own = $*TMPDIR.add("ofe-inverse-laplace-own-$*PID");
+    $own.mkdir;
+    LEAVE { try { .unlink for $own.dir; $own.rmdir } }
+    my $plain = (^20).map({ my $x = 0.001 * 10 ** (3 * $_ / 19); "$x { exp(-$x/0.01) + 0.4*exp(-$x/0.5) }\n" }).join;
+    $own.add($_).spurt($plain) for <data-inverse-laplace-1.dat data-profile-1.dat>;
+    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        "--plot-dir=$own", $own.add('data-inverse-laplace-1.dat').Str, :out, :err;
+    %r = from-json($p.out.slurp(:close));
+    my $stderr = $p.err.slurp(:close);
+    ok $own.add($_).slurp eq $plain, "$_ is left as it was" for <data-inverse-laplace-1.dat data-profile-1.dat>;
+    nok $own.dir.grep(*.basename.starts-with('.inverse-laplace-points')), 'no temporary points left behind';
+    is-deeply %r<plotWarnings>.List, (), 'plain file drawn without plot warnings';
+    ok $own.add($_).e, "plain file: $_ written" for <fit-curves-1.agr fit-curves-1.pdf profile-1.agr profile-1.pdf>;
+    nok $own.add('fit1.agr-par').slurp ~~ / prec \N* Inf /, 'finite tick precision';
+    nok $stderr ~~ / 'uninitialized' | 'Nil.subst' /, 'no undefined values on the way';
 }
 else {
     skip 'plot-go not on PATH', 1;

@@ -88,10 +88,10 @@ class Block is export {
 
 	for $txt.lines -> $line {
 	    if $line.contains("DATA") { 
-			$!T = $line.split("=")[1].subst(/^\s*/,""); 
+			$!T = ($line.split("=")[1] // '').subst(/^\s*/,""); 
 		}
 	    elsif $line.contains("TAG") { 
-			$!Tag = $line.split("=")[1].subst(/^\s*/,""); 
+			$!Tag = ($line.split("=")[1] // '').subst(/^\s*/,""); 
 		}
 	    elsif $line.contains("TITLE") {
 			$!Graph.Title.read($line);
@@ -453,8 +453,8 @@ class Block is export {
 	                   Bool :$autox, Bool :$autoy, :@x = @!X, :@y = @!Y) {
 		$!Graph.Xaxis.type("Logarithmic") if $logx;
 		$!Graph.Yaxis.type("Logarithmic") if $logy;
-		$!Graph.Xaxis.scale( min => $Xmin, max => $Xmax, nt => 5 ) if all($Xmin, $Xmax)>>.defined and $!Graph.Xaxis.auto;
-		$!Graph.Yaxis.scale( :min($Ymin), :max($Ymax), :nt(5) ) if all($Ymin, $Ymax)>>.defined and $!Graph.Yaxis.auto;
+		$!Graph.Xaxis.scale( min => $Xmin, max => $Xmax, nt => 5 ) if $Xmin.defined && $Xmax.defined && $!Graph.Xaxis.auto;
+		$!Graph.Yaxis.scale( :min($Ymin), :max($Ymax), :nt(5) ) if $Ymin.defined && $Ymax.defined && $!Graph.Yaxis.auto;
 		my ($xlo, $xhi) = axis-data-range(@x, $!Graph.Xaxis);
 		my ($ylo, $yhi) = axis-data-range(@y, $!Graph.Yaxis);
 		$!Graph.Xaxis.scale( min => $xlo, max => $xhi, nt => 5 , auto => True) if $autox;
