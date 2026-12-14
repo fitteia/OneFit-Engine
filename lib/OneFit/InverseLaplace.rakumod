@@ -589,6 +589,8 @@ sub curve-times($axis, @data, Int $num is copy) {
 }
 
 sub plot-go(IO::Path $dir, Str $data, Str $base, Str $par) {
+    # an earlier run's: only what this one draws counts
+    $dir.add("$base.$_").unlink for <agr eps pdf>;
     for <EPS PDF> -> $device {
         my @args = '-settype', 'xydy', $data, '-nxy', $base, '-param', $par,
                    '-hdevice', $device, '-hardcopy', '-printfile', $base ~ '.' ~ $device.lc;
@@ -596,6 +598,29 @@ sub plot-go(IO::Path $dir, Str $data, Str $base, Str $par) {
         my $p = run 'plot-go', |@args, :cwd($dir), :out, :err;
         my $out = $p.out.slurp(:close) ~ $p.err.slurp(:close);
         die "plot-go: exit { $p.exitcode }: { $out.trim }" unless $p.exitcode == 0;
+    }
+    # plot-go can exit zero without drawing: a missing file is a warning,
+    # never a silent gap (as OFE-Go's runPlotGo).
+    for <agr pdf> -> $ext {
+        die "plot-go wrote no $base.$ext" unless $dir.add("$base.$ext").e;
+    }
+}
+
+# The plotted points go to a new file of a name no other file has (created
+# exclusively), so the plot folder's own files - the input among them,
+# when it is there - are never overwritten or removed with it. OFE-Go's
+# writePlotPoints is the twin.
+sub plot-points(IO::Path $dir, Str $text --> Str) {
+    loop {
+        my $name = ".inverse-laplace-points-{ $*PID }-{ (^1_000_000_000).pick }.dat";
+        my $fh = try $dir.add($name).open(:x);
+        unless $fh {
+            next if $dir.add($name).e;   # taken: another name
+            die "cannot write the plotted points in $dir: { $! // 'not writable' }";
+        }
+        $fh.print($text);
+        $fh.close;
+        return $name;
     }
 }
 
@@ -608,11 +633,10 @@ sub write-decay($gb, %b, @grid, %opt, IO::Path $dir) {
             .map({ my $y = model(%b, @grid, $_); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
     $gb.write-agr(:path(~$dir));
     my @errs = plot-errors(%b, ?%opt<reduced-chi2>);
-    my $data = "data-inverse-laplace-$id.dat";
-    $dir.add($data).spurt: (^%b<times>.elems).map({ sprintf("%.10g %.10g %.10g\n", %b<times>[$_], %b<observed>[$_], @errs[$_]) }).join;
     $dir.add("fit-residues-$id.res").spurt: "# Data and Theoretical values: exp_x exp_y theo_y diff\n" ~
         (^%b<times>.elems).map({ sprintf("%e %e %e %e\n", %b<times>[$_], %b<observed>[$_], %b<reconstructed>[$_], %b<residuals>[$_]) }).join;
-    LEAVE { $dir.add($data).unlink if $dir.add($data).e }
+    my $data = plot-points($dir, (^%b<times>.elems).map({ sprintf("%.10g %.10g %.10g\n", %b<times>[$_], %b<observed>[$_], @errs[$_]) }).join);
+    LEAVE { $dir.add($data).unlink if $data.defined }
     plot-go($dir, $data, $base, "fit$id.agr-par");
 }
 
@@ -645,10 +669,9 @@ sub write-profile($gb, %b, @grid, IO::Path $dir) {
     $graph.Curves = (%( |$graph.Curves[0], errorbars => 'off' ),);
     $dir.add($base).spurt: "#relaxation-time profile\n" ~
         (^@grid).map({ sprintf("%.10g %e\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
-    my $data = "data-profile-$id.dat";
-    $dir.add($data).spurt: (^@grid).map({ sprintf("%.10g %.10g 0\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
+    my $data = plot-points($dir, (^@grid).map({ sprintf("%.10g %.10g 0\n", @grid[$_], %b<densityPerDecade>[$_]) }).join);
     LEAVE {
-        $dir.add($data).unlink if $dir.add($data).e;
+        $dir.add($data).unlink if $data.defined;
         $graph.Xaxis = $gx; $graph.Yaxis = $gy; $graph.gph = $gph; $graph.Curves = @curves;
     }
     my $decay-par = $dir.add("fit$id.agr-par").slurp;
