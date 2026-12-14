@@ -436,6 +436,30 @@ class Block is export {
     }
     
 	
+	# Engine.blocks' per-block axis handling, shared with inverse-laplace,
+	# whose plots follow the same axes as a fit of the same blocks. Xmin ..
+	# Ymax are this block's own entries of the engine's lists (Nil when the
+	# engine has none); @x/@y are the plotted points (the block's own).
+	method scale-axes (:$Xmin, :$Xmax, :$Ymin, :$Ymax, Bool :$logx, Bool :$logy,
+	                   Bool :$autox, Bool :$autoy, :@x = @!X, :@y = @!Y) {
+		$!Graph.Xaxis.type("Logarithmic") if $logx;
+		$!Graph.Yaxis.type("Logarithmic") if $logy;
+		$!Graph.Xaxis.scale( min => $Xmin, max => $Xmax, nt => 5 ) if all($Xmin, $Xmax)>>.defined and $!Graph.Xaxis.auto;
+		$!Graph.Yaxis.scale( :min($Ymin), :max($Ymax), :nt(5) ) if all($Ymin, $Ymax)>>.defined and $!Graph.Yaxis.auto;
+		$!Graph.Xaxis.scale( min => @x.min, max => @x.max, nt => 5 , auto => True) if $autox;
+		$!Graph.Yaxis.scale( :min(@y.min), :max(@y.max), :nt(5), auto => True) if $autoy;
+
+		if all(!$autox,$logx,$!Graph.Xaxis.h<min> <= 0.Num) {
+			$!Graph.Xaxis.scale( min => @x.min, max => @x.max, nt => 5 , auto => True);
+			note  "===> Attention: you have --logx with Xaxis<min> {$!Graph.Xaxis.h<min>}. Setting Xaxis<min>= { @x.min }";
+		}
+		if all(!$autoy,$logy,$!Graph.Yaxis.h<min> <= 0.Num) {
+			$!Graph.Yaxis.scale( :min(@y.min), :max(@y.max), :nt(5), auto => True);
+			note  "===> Attention: you have --logx with Yaxis<min> {$!Graph.Yaxis.h<min>}. Setting Yaxis<min>= { @y.min }";
+		}
+		self
+	}
+
 	method write-agr (:$path) {
 		$!path = $path if $path.defined;
 		my $agr = OneFit::Engine::Agrs::template.new;

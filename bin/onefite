@@ -890,7 +890,7 @@ sub catalog-file() {
 #| Report the supported Inverse Laplace protocol
 multi MAIN('inverse-laplace', Bool :$protocol-version!) {
     die "--protocol-version must be true" unless $protocol-version;
-    say 1;
+    say 2;
 }
 
 #| Analyse measured magnetization decays with fixed smoothing
@@ -908,15 +908,29 @@ multi MAIN('inverse-laplace',
     Str :$penalty = 'curvature',      #= smoothing penalty: curvature or slope
     Str :$weights = 'auto',           #= use measured uncertainties or none
     Numeric :$lambda,                 #= nonnegative smoothing coefficient
+    Str :$plot-dir = '',              #= draw each solved block, as a fit draws it, into this folder
+    Bool :$logx = False,              #= logarithmic X axis (with --plot-dir)
+    Bool :$logy = False,              #= logarithmic Y axis (with --plot-dir)
+    Bool :$logxy = False,             #= logarithmic X and Y axes (with --plot-dir)
+    Bool :$autox = False,             #= auto-scale the X axis from the block's data (with --plot-dir)
+    Bool :$autoy = False,             #= auto-scale the Y axis from the block's data (with --plot-dir)
+    Bool :$autoxy = False,            #= auto-scale both axes (with --plot-dir)
+    Bool :$error-bars = False,        #= draw error bars (with --plot-dir)
+    Bool :$reduced-chi2 = False,      #= draw error bars scaled for chi2 ~ points - 1 (with --plot-dir)
+    Int :$num = 0,                    #= points of the drawn decay curve (default: the engine's Num, else 100)
 ) {
     die "JSON is the supported output format" unless $json;
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
             $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' || $penalty ne 'curvature' ||
-            $lambda.defined);
+            $lambda.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
+            $error-bars || $reduced-chi2 || $num);
     my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
-        :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$penalty, :$lambda, :$version);
+        :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$penalty, :$lambda, :$version,
+        plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
+                   autox => $autox || $autoxy, autoy => $autoy || $autoxy,
+                   errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num ));
 }
 
 #| Get onefite usage help

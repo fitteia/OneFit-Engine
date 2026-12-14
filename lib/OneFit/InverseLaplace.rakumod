@@ -1,6 +1,8 @@
 unit module OneFit::InverseLaplace;
 
 use JSON::Fast;
+use OneFit::Engine::Blocks;
+use OneFit::Engine::Axes;
 
 sub finite(Num:D $value --> Bool:D) {
     $value == $value && abs($value) < Inf
@@ -299,7 +301,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
 sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!,
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
-                   Str:D :$window!, Str:D :$version!) is export {
+                   Str:D :$window!, Str:D :$version!, :%plot) is export {
     die "give one input file and --time-unit=s, ms or us"
         unless $path.chars && $time-unit eq any('s', 'ms', 'us');
     my %settings = :$bins, :$baseline, :$weights, :$penalty, window => Nil;
@@ -335,8 +337,10 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         %reply<engine> = { name => 'OFE-Raku', :$version };
     }
     my $contents = $path.IO.slurp;
+    my %engine;
     if $path.IO.extension.lc eq 'json' {
-        my $dados = from-json($contents)<Dados>;
+        %engine = from-json($contents);
+        my $dados = %engine<Dados>;
         die "JSON contains no measured Dados" unless $dados ~~ Str:D && $dados.trim.chars;
         $contents = $dados;
     }
@@ -355,11 +359,177 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         }
     }
     my @results;
+    my @chunks;
     my %cache;
     for @sources.kv -> $i, $rows {
         next if %ids && !%ids{$i + 1};
         @results.push(read-block($i + 1, $rows, :%settings, :list($list-blocks), :@grid, :%cache));
+        @chunks.push($rows);
     }
     %reply<blocks> = @results.Array;
+    if %plot<dir> && !$list-blocks {
+        %plot<num> = (%engine<Num> // '').Str ~~ /^ \d+ $/ && %engine<Num>.Int > 1 ?? %engine<Num>.Int !! 100
+            unless %plot<num>;
+        my @drawn = (^@results).grep({ @results[$_]<status> eq 'ok' })
+                               .map({ %( block => @results[$_], chunk => @chunks[$_], position => $_ ) });
+        %reply<plotWarnings> = write-plots(%engine, $time-unit, @grid, @results.elems, @drawn, %plot).Array;
+    }
     say to-json(%reply);
+}
+
+# The inverse Laplace plots, drawn as a fit draws its blocks: the block's
+# graph settings and the plot options make fit{ID}.agr-par, plot-go draws
+# fit-curves-{ID}.agr/.eps/.pdf (the measured points and the reconstructed
+# decay), fit-residues-{ID}.res keeps the residues in the fits' format,
+# and profile-{ID}.agr/.pdf draws the relaxation-time profile in the same
+# style. Files are named by block ID. A failure is a warning: the solution
+# is already in the JSON. OFE-Go's inverse_laplace_plot.go is the twin.
+sub write-plots(%engine, Str:D $unit, @grid, Int:D $selected, @blocks, %opt --> List) {
+    my @warnings;
+    my $dir = %opt<dir>.IO;
+    $dir.mkdir;
+    my $probe = run 'plot-go', '-version', :out, :err;
+    $probe.out.slurp(:close); $probe.err.slurp(:close);
+    return ('plots not written: plot-go not found',) unless $probe.exitcode == 0;
+    my %own;
+    for <Xmin Xmax Ymin Ymax> -> $key {
+        my @a = (%engine{$key} // '').Str.split(',');
+        @a.push(|(@a.tail xx ($selected - @a.elems))) if @a.elems < $selected;
+        %own{$key} = @a.join('\\,').split(/<[\\]>+ <[,]>/).Array;
+    }
+    for @blocks -> %pb {
+        my %b := %pb<block>;
+        my $id = %b<id>;
+        my $chunk = %pb<chunk>;
+        $chunk = "# DATA \n# TAG = { %b<tag>.chars ?? %b<tag> !! "block$id" }\n" ~ $chunk
+            unless $chunk ~~ / '#' \s* DATA /;
+        my $k = %pb<position>;
+        try {
+            my $gb = Block.new.No($k).read($chunk, :quiet, :ssz(%engine<SymbSize>)).path(~$dir);
+            $gb.Graph.path(~$dir);
+            my %limits = <Xmin Xmax Ymin Ymax>.map: -> $key {
+                my $v = %own{$key}[$k];
+                $key => ($v.defined && $v.Str.chars && $v.Numeric ~~ Real ?? $v !! Nil)
+            };
+            $gb.scale-axes(|%limits, :logx(%opt<logx>), :logy(%opt<logy>),
+                           :autox(%opt<autox>), :autoy(%opt<autoy>),
+                           :x(%b<times>.List), :y(%b<observed>.List));
+            $gb.Graph.Xaxis.scale(min => %b<times>.min, max => %b<times>.max, nt => 5, :auto)
+                if !(%engine<Xmin> // '').Str.chars && !(%engine<Xmax> // '').Str.chars && !%opt<autox> && $gb.Graph.Xaxis.auto;
+            $gb.Graph.Yaxis.scale(min => %b<observed>.min, max => %b<observed>.max, nt => 5, :auto)
+                if !(%engine<Ymin> // '').Str.chars && !(%engine<Ymax> // '').Str.chars && !%opt<autoy> && $gb.Graph.Yaxis.auto;
+            $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
+            $gb.No($id - 1);
+            write-decay($gb, %b, @grid, %opt, $dir);
+            write-profile($gb, %b, @grid, $unit, $dir);
+            CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
+        }
+    }
+    @warnings.List
+}
+
+# The error bars a fit would draw: each point's own uncertainty (1 without
+# one, the weight the inversion gave it), times sqrt(chi2/ndf) with
+# --reduced-chi2. The inversion has no parameter count: ndf = points - 1.
+sub plot-errors(%b, Bool $reduced) {
+    my @sigma = %b<sigma> ?? %b<sigma>.List !! (1e0 xx %b<times>.elems);
+    my $chi2 = [+] (^@sigma).map({ (%b<residuals>[$_] / @sigma[$_]) ** 2 });
+    return @sigma unless $reduced && @sigma.elems > 1;
+    my $scale = sqrt($chi2 / (@sigma.elems - 1));
+    @sigma.map(* * $scale).List
+}
+
+sub model(%b, @grid, $t) {
+    %b<baseline> + [+] (^@grid).map({ %b<amplitude>[$_] * exp(-$t / @grid[$_]) })
+}
+
+# The decay curve spans the X axis as a fit's own curve does: num points,
+# logarithmically spaced on a logarithmic axis.
+sub curve-times($axis, @data, Int $num is copy) {
+    my ($lo, $hi) = @data.min, @data.max;
+    $lo = $axis.h<min>.Num if $axis.h<min>.defined && (try $axis.h<min>.Num).defined;
+    $hi = $axis.h<max>.Num if $axis.h<max>.defined && (try $axis.h<max>.Num).defined;
+    my $log = $axis.h<type>.lc.starts-with('log');
+    if $log && $lo <= 0 {
+        my @pos = @data.grep(* > 0);
+        $lo = @pos ?? @pos.min !! 1;
+    }
+    $num = 100 if $num < 2;
+    (^$num).map(-> $i {
+        my $f = $i / ($num - 1);
+        $log && $lo > 0 && $hi > $lo ?? exp(log($lo) + $f * (log($hi) - log($lo))) !! $lo + $f * ($hi - $lo)
+    }).List
+}
+
+sub plot-go(IO::Path $dir, Str $data, Str $base, Str $par) {
+    for <EPS PDF> -> $device {
+        my @args = '-settype', 'xydy', $data, '-nxy', $base, '-param', $par,
+                   '-hdevice', $device, '-hardcopy', '-printfile', $base ~ '.' ~ $device.lc;
+        @args.append('-saveall', "$base.agr") if $device eq 'EPS';
+        my $p = run 'plot-go', |@args, :cwd($dir), :out, :err;
+        my $out = $p.out.slurp(:close) ~ $p.err.slurp(:close);
+        die "plot-go: exit { $p.exitcode }: { $out.trim }" unless $p.exitcode == 0;
+    }
+}
+
+sub write-decay($gb, %b, @grid, %opt, IO::Path $dir) {
+    my $id = %b<id>;
+    my $base = "fit-curves-$id";
+    $gb.Graph.gph = $base;
+    $dir.add($base).spurt: "#Curvas teoricas para data$id.dat (inverse Laplace)\n" ~
+        curve-times($gb.Graph.Xaxis, %b<times>.List, %opt<num>.Int)
+            .map({ my $y = model(%b, @grid, $_); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
+    $gb.write-agr(:path(~$dir));
+    my @errs = plot-errors(%b, ?%opt<reduced-chi2>);
+    my $data = "data-inverse-laplace-$id.dat";
+    $dir.add($data).spurt: (^%b<times>.elems).map({ sprintf("%.10g %.10g %.10g\n", %b<times>[$_], %b<observed>[$_], @errs[$_]) }).join;
+    $dir.add("fit-residues-$id.res").spurt: "# Data and Theoretical values: exp_x exp_y theo_y diff\n" ~
+        (^%b<times>.elems).map({ sprintf("%e %e %e %e\n", %b<times>[$_], %b<observed>[$_], %b<reconstructed>[$_], %b<residuals>[$_]) }).join;
+    LEAVE { $dir.add($data).unlink if $dir.add($data).e }
+    plot-go($dir, $data, $base, "fit$id.agr-par");
+}
+
+sub copy-axis($from, Str $tag) {
+    my $axis = Axis.new.read("# $tag Normal 0 1 1 1 decimal 0 x");
+    $axis.h{$_} = $from.h{$_} for $from.h.keys;
+    $axis
+}
+
+sub write-profile($gb, %b, @grid, Str $unit, IO::Path $dir) {
+    my $id = %b<id>;
+    my %unit = s => 's', ms => 'ms', us => '\xm\f{}s';
+    my $x = copy-axis($gb.Graph.Xaxis, 'XAXIS');
+    $x.h<type label format precision> = 'Logarithmic', "relaxation time ({ %unit{$unit} })", 'power', '0';
+    $x.auto(True);
+    $x.scale(min => @grid[0], max => @grid[*-1], nt => 5, :auto);
+    my $y = copy-axis($gb.Graph.Yaxis, 'YAXIS');
+    $y.h<type label> = 'Normal', 'amplitude per decade';
+    $y.auto(True);
+    my ($lo, $hi) = %b<densityPerDecade>.min, %b<densityPerDecade>.max;
+    $y.scale(min => min(0, $lo), max => $hi, nt => 5, :auto);
+    $y.h<min> = 0 if $lo >= 0; # a profile is nonnegative: no empty band below zero
+    my $base = "profile-$id";
+    my $graph = $gb.Graph;
+    my ($gx, $gy, $gph, @curves) = $graph.Xaxis, $graph.Yaxis, $graph.gph, |$graph.Curves;
+    $graph.Xaxis = $x;
+    $graph.Yaxis = $y;
+    $graph.gph = $base;
+    $graph.Curves = (%( |$graph.Curves[0], errorbars => 'off' ),);
+    $dir.add($base).spurt: "#relaxation-time profile\n" ~
+        (^@grid).map({ sprintf("%.10g %e\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
+    my $data = "data-profile-$id.dat";
+    $dir.add($data).spurt: (^@grid).map({ sprintf("%.10g %.10g 0\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
+    LEAVE {
+        $dir.add($data).unlink if $dir.add($data).e;
+        $graph.Xaxis = $gx; $graph.Yaxis = $gy; $graph.gph = $gph; $graph.Curves = @curves;
+    }
+    my $decay-par = $dir.add("fit$id.agr-par").slurp;
+    $gb.write-agr(:path(~$dir));
+    my $par = "profile$id.agr-par";
+    # write-agr names it after the block, as the decay's: keep the decay's.
+    $dir.add("fit$id.agr-par").rename($dir.add($par));
+    $dir.add("fit$id.agr-par").spurt: $decay-par;
+    # The profile's points are many and close: draw only its line.
+    $dir.add($par).spurt: $dir.add($par).slurp.subst(/^^ (\s* '@'? \s* 's0 symbol ') \d+ $$/, { "{$0}0" }, :g);
+    plot-go($dir, $data, $base, $par);
 }

@@ -25,4 +25,44 @@ is $block<pointCount>, 16, 'all measured observations remain available';
 is $block<amplitude>.elems, 96, 'the distribution uses the requested default grid';
 ok $block<weightedResidualSS> < 1e-5, 'reconstructs the measured decay';
 ok $block<amplitude>.all >= 0, 'all bin amplitudes are nonnegative';
+
+my $version = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--protocol-version', :out, :err;
+is $version.out.slurp(:close).trim, '2', 'protocol 2: plots drawn as a fit draws them';
+$version.err.slurp(:close);
+
+# --plot-dir draws as a fit draws: the block's own settings and the plot
+# options (OFE-Go's inverse_laplace_plot_test.go is the twin). Needs
+# plot-go, as the engine's own fits.
+my $probe = run 'plot-go', '-version', :out, :err;
+$probe.out.slurp(:close); $probe.err.slurp(:close);
+if $probe.exitcode == 0 {
+    my $rows = (^24).map({ my $x = 1e-4 * 1.5 ** $_; "$x { 2*exp(-$x/0.003) + exp(-$x/0.05) }" }).join("\n") ~ "\n";
+    my $json = $*TMPDIR.add("ofe-inverse-laplace-$*PID.json");
+    my $plots = $*TMPDIR.add("ofe-inverse-laplace-plots-$*PID");
+    LEAVE { try $json.unlink; try { .unlink for $plots.dir; $plots.rmdir } }
+    $json.spurt: to-json(%(
+        Dados => "# DATA dum = 1\n# TAG = first\n# XAXIS Normal 0 10 1 1 decimal 0 \\xt\\f\{\} (s)\n$rows# DATA dum = 2\n# TAG = second\n$rows",
+        Xmin => '0.00001', Xmax => '5', Ymin => '-1', Ymax => '4', Num => '50'));
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--time-unit=s', '--blocks=2',
+        '--min-time=1e-5', '--max-time=10', '--lambda=0.1', "--plot-dir=$plots", '--logx', '--error-bars',
+        $json.Str, :out, :err;
+    my %r = from-json($p.out.slurp(:close));
+    $p.err.slurp(:close);
+    is-deeply %r<plotWarnings>.List, (), 'plots written without warnings';
+    ok $plots.add($_).e, "$_ written"
+        for <fit-curves-2.agr fit-curves-2.pdf fit2.agr-par fit-residues-2.res profile-2.agr profile-2.pdf>;
+    my $decay = $plots.add('fit2.agr-par').slurp;
+    ok $decay.contains($_), "decay style has '$_'"
+        for 'xaxes scale Logarithmic', 'world xmin 0.00001', 'world xmax 5', 'string def "[second]"', 's0 errorbar on';
+    my $profile = $plots.add('profile2.agr-par').slurp;
+    ok $profile.contains($_), "profile style has '$_'"
+        for 'xaxes scale Logarithmic', 'relaxation time (s)', 'amplitude per decade', 'world ymin 0', 's0 symbol 0';
+    my @res = $plots.add('fit-residues-2.res').lines;
+    ok @res.elems == 25 && @res[0].starts-with('# Data and Theoretical values') && @res[1].words.elems == 4,
+        'residues in the fits\' format';
+    is $plots.dir.elems, 11, 'the plot data files are removed';
+}
+else {
+    skip 'plot-go not on PATH', 1;
+}
 done-testing;

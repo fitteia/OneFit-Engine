@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-14" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: 85490bf5d90665c0
+.\" source: 61eb1be4494d1444
 
 
 
@@ -782,6 +782,16 @@ sub MAIN (
 	Str :$penalty = "curvature", # smoothing penalty: curvature or slope
 	Str :$weights = "auto", # use measured uncertainties or none
 	Numeric :$lambda, # nonnegative smoothing coefficient
+	Str :$plot\-dir = "", # draw each solved block, as a fit draws it, into this folder
+	Bool :$logx = Bool::False, # logarithmic X axis (with \-\-plot\-dir)
+	Bool :$logy = Bool::False, # logarithmic Y axis (with \-\-plot\-dir)
+	Bool :$logxy = Bool::False, # logarithmic X and Y axes (with \-\-plot\-dir)
+	Bool :$autox = Bool::False, # auto\-scale the X axis from the block's data (with \-\-plot\-dir)
+	Bool :$autoy = Bool::False, # auto\-scale the Y axis from the block's data (with \-\-plot\-dir)
+	Bool :$autoxy = Bool::False, # auto\-scale both axes (with \-\-plot\-dir)
+	Bool :$error\-bars = Bool::False, # draw error bars (with \-\-plot\-dir)
+	Bool :$reduced\-chi2 = Bool::False, # draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
+	Int :$num = 0, # points of the drawn decay curve (default: the engine's Num, else 100)
 )
 
 .EE
@@ -853,6 +863,56 @@ use measured uncertainties or none
 
 .PP
 nonnegative smoothing coefficient
+
+.SS class Str :$plot-dir = ""
+
+.PP
+draw each solved block, as a fit draws it, into this folder
+
+.SS class Bool :$logx = Bool::False
+
+.PP
+logarithmic X axis (with \-\-plot\-dir)
+
+.SS class Bool :$logy = Bool::False
+
+.PP
+logarithmic Y axis (with \-\-plot\-dir)
+
+.SS class Bool :$logxy = Bool::False
+
+.PP
+logarithmic X and Y axes (with \-\-plot\-dir)
+
+.SS class Bool :$autox = Bool::False
+
+.PP
+auto\-scale the X axis from the block's data (with \-\-plot\-dir)
+
+.SS class Bool :$autoy = Bool::False
+
+.PP
+auto\-scale the Y axis from the block's data (with \-\-plot\-dir)
+
+.SS class Bool :$autoxy = Bool::False
+
+.PP
+auto\-scale both axes (with \-\-plot\-dir)
+
+.SS class Bool :$error-bars = Bool::False
+
+.PP
+draw error bars (with \-\-plot\-dir)
+
+.SS class Bool :$reduced-chi2 = Bool::False
+
+.PP
+draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
+
+.SS class Int :$num = 0
+
+.PP
+points of the drawn decay curve (default: the engine's Num, else 100)
 
 .SS sub MAIN
 
