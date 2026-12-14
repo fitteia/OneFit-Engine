@@ -125,6 +125,29 @@ if $probe.exitcode == 0 {
     ok $own.add($_).e, "plain file: $_ written" for <fit-curves-1.agr fit-curves-1.pdf profile-1.agr profile-1.pdf>;
     nok $own.add('fit1.agr-par').slurp ~~ / prec \N* Inf /, 'finite tick precision';
     nok $stderr ~~ / 'uninitialized' | 'Nil.subst' /, 'no undefined values on the way';
+
+    # Codex audit: a plot file name that is a symbolic or hard link to
+    # another file wrote through the link (OFE-Go's
+    # TestInversionPlotsReplaceLinksNotTheirTargets is the twin).
+    for <symbolic hard> -> $kind {
+        my $ld = $*TMPDIR.add("ofe-inverse-laplace-links-$*PID");
+        my $lp = $ld.add('plots');
+        $lp.mkdir;
+        LEAVE { try { .unlink for $lp.dir; $lp.rmdir; .unlink for $ld.dir; $ld.rmdir } }
+        $ld.add('input.dat').spurt($plain);
+        my @names = <fit-curves-1 fit-curves-1.agr fit-curves-1.eps fit-curves-1.pdf profile-1 profile-1.agr
+                     profile-1.eps profile-1.pdf fit1.agr-par profile1.agr-par fit-residues-1.res>;
+        for @names -> $n {
+            $ld.add("other-$n").spurt("precious $n");
+            $kind eq 'hard' ?? $ld.add("other-$n").link($lp.add($n)) !! $ld.add("other-$n").symlink($lp.add($n));
+        }
+        $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+            "--plot-dir=$lp", $ld.add('input.dat').Str, :out, :err;
+        %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
+        ok (@names.grep({ $ld.add("other-$_").slurp ne "precious $_" }) == 0), "$kind links: no file written through a link";
+        ok @names.grep({ $lp.add($_).l || !$lp.add($_).f }) == 0, "$kind links: each plot file is a new file";
+        is-deeply %r<plotWarnings>.List, (), "$kind links: drawn without warnings";
+    }
 }
 else {
     skip 'plot-go not on PATH', 1;

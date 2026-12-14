@@ -530,6 +530,18 @@ sub input-among-plot-files($input, $dir, @blocks) {
     }
 }
 
+# Remove the block's plot files before they are drawn again: a name that
+# is a symbolic or hard link to another file is unlinked (only the link
+# goes), so writing it creates a new file and never changes the file it
+# pointed to. OFE-Go's clearPlotFiles is the twin.
+sub clear-plot-files(IO::Path $dir, Int $id) {
+    for plot-files($id) -> $name {
+        my $f = $dir.add($name);
+        next unless $f.l || $f.e;
+        $f.unlink or die "cannot replace $name";
+    }
+}
+
 sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
     my @warnings;
     my $dir = %opt<dir>.IO;
@@ -570,6 +582,7 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             }
             $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
             $gb.No($id - 1);
+            clear-plot-files($dir, $id);
             write-decay($gb, %b, @grid, %opt, $dir);
             write-profile($gb, %b, @grid, $dir);
             CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
