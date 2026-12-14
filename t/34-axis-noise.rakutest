@@ -1,0 +1,25 @@
+#!/usr/bin/env raku
+
+# Computed axis values print without binary noise, as OFE-Go's grammar
+# prints them (format_near, onefite-native b883e2a/ac09d8f): floating-point
+# data (the inverse Laplace's measured times, say) give 2.8 and 44, not
+# 2.8000000000000003 and 44.00000000000001. Exact fractions are untouched.
+use Test;
+use OneFit::Engine::Axes;
+
+my $a = Axis.new;
+$a.h<type> = 'Normal';
+$a.scale(min => 3e0, max => 4e0, nt => 5, :auto);
+is $a.h<min max step>.map(~*).join(' '), '2.8 4.2 0.2', 'linear, Num data';
+$a.h<type> = 'Logarithmic';
+$a.scale(min => 1e-3, max => 40e0, nt => 5, :auto);
+is $a.h<min max>.map(~*).join(' '), '0.0009 44', 'logarithmic, Num data';
+$a.auto-scale(min => 1e-3, max => 40e0, nt => 5);
+is $a.h<min max>.map(~*).join(' '), '0.0009 44', 'auto-scale too';
+$a.h<type> = 'Normal';
+$a.scale(min => 3, max => 4, nt => 5, :auto);
+ok $a.h<min> ~~ Rat && $a.h<min> == 2.8, 'exact fractions stay exact';
+$a.scale(min => 1e16, max => 1e16 + 2, nt => 5);
+is $a.h<min max>.map(~*).join(' '), "{1e16} {1e16 + 2}", 'given bounds are kept as given';
+
+done-testing;
