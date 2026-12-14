@@ -921,20 +921,28 @@ multi MAIN('inverse-laplace',
     Bool :$error-bars = False,        #= draw error bars (with --plot-dir)
     Bool :$reduced-chi2 = False,      #= draw error bars scaled for chi2 ~ points - 1 (with --plot-dir)
     Int :$num = 0,                    #= points of the drawn decay curve (default: the engine's Num, else 100)
+    Str :$symbol-size = '',           #= symbol size of the measured points, as a fit of data files takes it (data files only: an OFE JSON keeps its SymbSize; with --plot-dir)
 ) {
     die "JSON is the supported output format" unless $json;
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
             $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' || $penalty ne 'curvature' ||
             $lambda.defined || $upen-beta0.defined || $upen-betap.defined || $upen-betac.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
-            $error-bars || $reduced-chi2 || $num);
+            $error-bars || $reduced-chi2 || $num || $symbol-size.chars);
+    unless $list-blocks || $plot-dir.chars {
+        my %drawing = :$logx, :$logy, :$logxy, :$autox, :$autoy, :$autoxy, error-bars => $error-bars,
+            reduced-chi2 => $reduced-chi2, :$num, symbol-size => $symbol-size.chars;
+        with %drawing.keys.sort.first({ %drawing{$_} }) {
+            die "--$_ draws the plots: give --plot-dir";
+        }
+    }
     my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
         :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$penalty, :$lambda, :$version,
         upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
         plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
                    autox => $autox || $autoxy, autoy => $autoy || $autoxy,
-                   errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num ));
+                   errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num, :$symbol-size ));
 }
 
 #| Get onefite usage help

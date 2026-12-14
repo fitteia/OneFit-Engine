@@ -85,8 +85,44 @@ if $probe.exitcode == 0 {
     ok @res.elems == 25 && @res[0].starts-with('# Data and Theoretical values') && @res[1].words.elems == 4,
         'residues in the fits\' format';
     is $plots.dir.elems, 11, 'the plot data files are removed';
+
+    # The audit case (OFE-Go's TestInversionPlotAuditCase is the twin): a
+    # measurement at t = 0 on a logarithmic, auto-scaled X axis, unweighted
+    # error bars, two # XAXIS lines and a symbol size.
+    my $audit = $*TMPDIR.add("ofe-inverse-laplace-audit-$*PID.dat");
+    my $aplots = $*TMPDIR.add("ofe-inverse-laplace-audit-plots-$*PID");
+    LEAVE { try $audit.unlink; try { .unlink for $aplots.dir; $aplots.rmdir } }
+    $audit.spurt: "# DATA dum = 1\n# TAG = audit\n# XAXIS Normal 0 1 1 1 decimal 0 t (ms)\n# XAXIS Normal 0 1 1 1 decimal 0 t (s)\n"
+        ~ (^20).map({ my $x = $_ ?? 0.001 * 10 ** (3.5 * ($_ - 1) / 18) !! 0; "$x { exp(-$x/0.01) + 0.4*exp(-$x/0.5) } 0.02\n" }).join;
+    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        '--weights=none', '--logx', '--autox', '--error-bars', '--symbol-size=1.7', "--plot-dir=$aplots", $audit.Str, :out, :err;
+    %r = from-json($p.out.slurp(:close));
+    $p.err.slurp(:close);
+    is-deeply %r<plotWarnings>.List, (), 'audit case drawn';
+    is %r<blocks>[0]<unit>, 's', 'the unit is that of the last # XAXIS line, which the decay uses';
+    my $a = $aplots.add('fit-curves-1.agr').slurp;
+    ok ($a ~~ / '@' \s+ world \s+ (<-[,]>+) ',' / and +$0 > 0), 'log X starts above zero with a t = 0 point';
+    ok $a.contains('s0 symbol size 1.7'), 'the symbol size is used';
+    ok $a ~~ / ^^ \s* '0.001' \s+ \S+ \s+ '0.02' $$ /, 'unweighted, the measured uncertainty is the error bar';
+    ok $aplots.add('profile-1.agr').slurp.contains('label "relaxation time (s)"'), "the profile's unit is the decay's";
 }
 else {
     skip 'plot-go not on PATH', 1;
+}
+
+# Measured uncertainties are reported whatever the weighting; only
+# --weights=auto requires them valid.
+{
+    my $u = $*TMPDIR.add("ofe-inverse-laplace-sigma-$*PID.dat");
+    LEAVE try $u.unlink;
+    $u.spurt: "1 1 0.02\n2 0.5 0\n3 0.2 0.02\n4 0.1 0.02\n";
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=0.1', '--max-time=100',
+        '--weights=none', $u.Str, :out, :err;
+    my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
+    ok %r<blocks>[0]<status> eq 'ok' && !(%r<blocks>[0]<sigma>:exists), 'unweighted, an unusable uncertainty only drops the error bars';
+    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=0.1', '--max-time=100',
+        $u.Str, :out, :err;
+    %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
+    is %r<blocks>[0]<error><code>, 'invalid-uncertainty', 'weighted, it fails the block';
 }
 done-testing;
