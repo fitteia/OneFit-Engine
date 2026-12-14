@@ -27,7 +27,7 @@ ok $block<weightedResidualSS> < 1e-5, 'reconstructs the measured decay';
 ok $block<amplitude>.all >= 0, 'all bin amplitudes are nonnegative';
 
 my $version = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--protocol-version', :out, :err;
-is $version.out.slurp(:close).trim, '3', 'protocol 3: uniform penalty';
+is $version.out.slurp(:close).trim, '4', 'protocol 4: the stack of profiles';
 $version.err.slurp(:close);
 
 # Uniform penalty (OFE-Go's TestInverseLaplaceUpenFlags is the twin).
@@ -212,5 +212,107 @@ else {
         $u.Str, :out, :err;
     %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
     is %r<blocks>[0]<error><code>, 'invalid-uncertainty', 'weighted, it fails the block';
+}
+
+# The stack's labels spread evenly, front and back always (OFE-Go's
+# TestStackLabelsSpreadEvenly): 74 profiles put the last two on top of
+# each other before.
+{
+    use OneFit::InverseLaplace;
+    my @bad = (2..300).grep(-> $n {
+        my @i = OneFit::InverseLaplace::stack-labelled($n);
+        @i.elems != min($n, 10) || @i[0] != 0 || @i[*-1] != $n - 1 ||
+            (1..^@i).first({ my $gap = @i[$_] - @i[$_ - 1]; $gap < 1 || ($n >= 10 && $gap < ($n - 1) div 9) }).defined
+    });
+    is-deeply @bad, [], 'stack labels: at most ten, front and back, evenly spread, for 2 to 300 profiles';
+    is-deeply OneFit::InverseLaplace::stack-labelled(74), (0, 8, 16, 24, 32, 41, 49, 57, 65, 73), 'stack labels: 74 profiles, as OFE-Go';
+}
+# The stack of profiles (OFE-Go's inverse_laplace_stack_test.go is the
+# twin): ordered by a DATA value, each of area 1, back to front, filled.
+if $probe.exitcode == 0 {
+    my $sd = $*TMPDIR.add("ofe-inverse-laplace-stack-$*PID");
+    LEAVE { try run 'rm', '-rf', $sd.Str }
+    $sd.mkdir;
+    sub stack-input(IO::Path $dir, *@freqs) {
+        $dir.mkdir;
+        my $in = $dir.add('in.dat');
+        $in.spurt: @freqs.kv.map(-> $i, $f {
+            "# DATA dum = $f 1\n# TAG = blk{ $i + 1 }\n" ~
+            (^20).map({ my $x = 0.001 * 10 ** (3 * $_ / 19); "$x { exp(-$x / (0.01 * ($i + 1))) + 0.3 * exp(-$x / 0.5) }\n" }).join
+        }).join;
+        $in
+    }
+    sub sets(IO::Path $f) {
+        my @sets; my @cur;
+        for $f.lines -> $l {
+            if $l.trim eq '&' { @sets.push(@cur.List); @cur = () }
+            elsif $l.words == 2 { @cur.push($l.words».Num.List) }
+        }
+        @sets
+    }
+    sub solve(*@args) {
+        my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--max-time=10', |@args, :out, :err;
+        my $out = $p.out.slurp(:close); $p.err.slurp(:close);
+        ($p.exitcode, $out)
+    }
+    my $in = stack-input($sd.add('a'), '3e6', '1e5', '5e3');
+    my $plots = $sd.add('plots');
+    my ($c, $o) = solve('--min-time=1e-4', "--plot-dir=$plots", $in.Str);
+    is-deeply from-json($o)<plotWarnings>.List, (), 'stack: drawn without warnings';
+    ok so(stack-files-ok($plots)), 'stack: all its files written';
+    sub stack-files-ok($d) { <profiles-stack profiles-stack.agr profiles-stack.eps profiles-stack.pdf profiles-stack.agr-par>.map({ $d.add($_).e }).all }
+    my @s = sets($plots.add('profiles-stack'));
+    ok @s.elems == 3 && @s[0][0][1] > @s[1][0][1] > @s[2][0][1] == 0, 'stack: three profiles, back (highest value) to front';
+    my $par = $plots.add('profiles-stack.agr-par').slurp;
+    ok so(('string def "5e3"', 'string def "1e5"', 'string def "3e6"', 'xaxis  tick out', 'frame linestyle 0', 'yaxis  ticklabel off', 'legend off').map({ $par.contains($_) }).all),
+        'stack: labelled by the DATA values, ticks out, no frame, no Y scale';
+    ok so((^3).map(-> $k { $par.comb(/\n '    s' $k ' type '/).elems == 1 && $par.contains("    s$k fill type 1\n") && !$par.contains("    s$k fill type 0\n") }).all) && !$par.contains('    s3 '),
+        'stack: every set defined once, filled white';
+    ok $par.contains('s0 legend "3e6"') && $par.contains('s2 legend "5e3"'), 'stack: the sets are named by their labels, back to front';
+    my @f = @s[2].List;
+    my $area = [+] (3 ..^ @f.end).map({ (@f[$_][1] + @f[$_ - 1][1]) / 2 * log10(@f[$_][0] / @f[$_ - 1][0]) });
+    ok abs($area - 1) < 0.05, "stack: the front profile has area 1 ($area)";
+    solve('--min-time=1e-4', "--plot-dir=$plots", '--stack-perspective', $in.Str);
+    @s = sets($plots.add('profiles-stack'));
+    ok @s[0][0][0] > @s[1][0][0] > @s[2][0][0] == 1e-4, 'stack: perspective moves the profiles behind to the right';
+    ($c, $o) = solve('--min-time=1e-4', "--plot-dir=$plots", '--stack-by=3', $in.Str);
+    my $w = from-json($o)<plotWarnings>;
+    ok $w.elems == 1 && $w[0].contains('block order') && $plots.add('profiles-stack.agr-par').slurp.contains('string def "blk1"'),
+        'stack: a missing DATA value: block order, the tags, one warning';
+    $plots.add('profiles-stack.pdf').unlink;
+    $plots.add('profiles-stack.pdf').mkdir;
+    ($c, $o) = solve('--min-time=1e-4', "--plot-dir=$plots", $in.Str);
+    $w = from-json($o)<plotWarnings>;
+    ok $w.elems == 1 && $w[0].contains('stack: plot not written') && $w[0].contains('profiles-stack.pdf') &&
+       $plots.add('profiles-stack.pdf').d && $plots.add('profile-3.pdf').f,
+        'stack: a directory at its pdf: kept, a warning, the blocks still drawn';
+    my $one = $sd.add('one-plots');
+    solve('--min-time=1e-4', "--plot-dir=$one", stack-input($sd.add('one'), '5e3').Str);
+    nok $one.add('profiles-stack').e, 'stack: not drawn for one profile';
+    # one stack from saved results, what a batch shares
+    my @results = (('3e6', '1e5'), ('5e3',)).kv.map(-> $i, @fr {
+        my ($c, $o) = solve('--min-time=1e-4', stack-input($sd.add("r$i"), |@fr).Str);
+        my $r = $sd.add("r$i.json"); $r.spurt($o); $r.Str
+    });
+    my $batch = $sd.add('batch');
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--stack-results', "--plot-dir=$batch", |@results, :out, :err;
+    my $bo = $p.out.slurp(:close); $p.err.slurp(:close);
+    $par = $batch.add('profiles-stack.agr-par').slurp;
+    ok from-json($bo)<operation> eq 'stack' && sets($batch.add('profiles-stack')).elems == 3 &&
+       $par.contains('string def "5e3"') && $par.contains('string def "3e6"') && $batch.add('profiles-stack.pdf').e,
+        'stack: one stack from saved results across files';
+    my ($oc, $other) = solve('--min-time=1e-3', stack-input($sd.add('other'), '1e4').Str);
+    $sd.add('other.json').spurt($other);
+    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--stack-results', "--plot-dir=$batch", @results[0], $sd.add('other.json').Str, :out, :err;
+    $p.out.slurp(:close);
+    ok $p.exitcode != 0 && $p.err.slurp(:close).contains('grid'), 'stack: results on different grids are refused';
+    for (('--stack-results', @results[0]), ('--stack-results', "--plot-dir=$batch", '--lambda=1', @results[0]), ('--stack-by=2', '--lambda=1', '--min-time=1', @results[0])) -> @bad {
+        $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', |@bad, :out, :err;
+        $p.out.slurp(:close); $p.err.slurp(:close);
+        isnt $p.exitcode, 0, "stack: refused: @bad[0..*-2]";
+    }
+}
+else {
+    skip 'plot-go not on PATH', 1;
 }
 done-testing;

@@ -25,6 +25,7 @@ onefite fit FIT FIT ... | @JOBS-FILE [OPTIONS]
 onefite random FUNCTION [DATA-FILE ...] [OPTIONS]
 onefite plot INPUT-FILE [OPTIONS]
 onefite inverse-laplace [--time-unit=UNIT] [OPTIONS] INPUT-FILE
+onefite inverse-laplace --stack-results [--stack-by=K] [--stack-perspective] --plot-dir=DIR RESULT.json ...
 
 onefite list [models|aliases] [--quiet]
 onefite help MODEL [KEY] [--quiet]
@@ -890,7 +891,20 @@ sub catalog-file() {
 #| Report the supported Inverse Laplace protocol
 multi MAIN('inverse-laplace', Bool :$protocol-version!) {
     die "--protocol-version must be true" unless $protocol-version;
-    say 3;
+    say 4;
+}
+
+#| Draw one stack of relaxation-time profiles from saved solve results
+multi MAIN('inverse-laplace',
+    *@results,                        #= saved solve results (the JSON a solve writes), in stack order
+    Bool :$stack-results!,            #= draw only the stack, from the results, into --plot-dir
+    Str :$plot-dir = '',              #= the folder to draw into
+    Int :$stack-by = 1,               #= order by this value of each block's # DATA line (1 = the first after "="); 0 = block order
+    Bool :$stack-perspective = False, #= draw the stack at an angle, each profile moved right along the time axis
+    Bool :$json = True,               #= JSON output (the default)
+) {
+    die "--stack-results must be true" unless $stack-results;
+    inverse-laplace-stack(@results, :$plot-dir, :$stack-by, perspective => $stack-perspective);
 }
 
 #| Analyse measured magnetization decays with fixed smoothing
@@ -922,16 +936,20 @@ multi MAIN('inverse-laplace',
     Bool :$reduced-chi2 = False,      #= draw error bars scaled for chi2 ~ points - 1 (with --plot-dir)
     Int :$num = 0,                    #= points of the drawn decay curve (default: the engine's Num, else 100)
     Str :$symbol-size = '',           #= symbol size of the measured points, as a fit of data files takes it (data files only: an OFE JSON keeps its SymbSize; with --plot-dir)
+    Int :$stack-by,                   #= order the stack of profiles by this value of each block's # DATA line (1 = the first after "=", the default); 0 = block order (with --plot-dir)
+    Bool :$stack-perspective = False, #= draw the stack of profiles at an angle, each moved right along the time axis (with --plot-dir)
 ) {
     die "JSON is the supported output format" unless $json;
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
             $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' || $penalty ne 'curvature' ||
             $lambda.defined || $upen-beta0.defined || $upen-betap.defined || $upen-betac.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
-            $error-bars || $reduced-chi2 || $num || $symbol-size.chars);
+            $error-bars || $reduced-chi2 || $num || $symbol-size.chars || $stack-by.defined || $stack-perspective);
+    die "--stack-by must be 0 (block order) or a DATA value's position, 1 or more" if ($stack-by // 1) < 0;
     unless $list-blocks || $plot-dir.chars {
         my %drawing = :$logx, :$logy, :$logxy, :$autox, :$autoy, :$autoxy, error-bars => $error-bars,
-            reduced-chi2 => $reduced-chi2, :$num, symbol-size => $symbol-size.chars;
+            reduced-chi2 => $reduced-chi2, :$num, symbol-size => $symbol-size.chars,
+            stack-by => $stack-by.defined, stack-perspective => $stack-perspective;
         with %drawing.keys.sort.first({ %drawing{$_} }) {
             die "--$_ draws the plots: give --plot-dir";
         }
@@ -942,7 +960,8 @@ multi MAIN('inverse-laplace',
         upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
         plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
                    autox => $autox || $autoxy, autoy => $autoy || $autoxy,
-                   errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num, :$symbol-size ));
+                   errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num, :$symbol-size,
+                   stack-by => $stack-by // 1, perspective => $stack-perspective ));
 }
 
 #| Get onefite usage help

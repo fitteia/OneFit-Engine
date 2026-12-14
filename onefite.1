@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-14" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: 3b4fb72b582ffbe9
+.\" source: b4fd29e1ba23a4e8
 
 
 
@@ -26,6 +26,7 @@ onefite fit FIT FIT \&.\&.\&. | @JOBS\-FILE [OPTIONS]
 onefite random FUNCTION [DATA\-FILE \&.\&.\&.] [OPTIONS]
 onefite plot INPUT\-FILE [OPTIONS]
 onefite inverse\-laplace [\-\-time\-unit=UNIT] [OPTIONS] INPUT\-FILE
+onefite inverse\-laplace \-\-stack\-results [\-\-stack\-by=K] [\-\-stack\-perspective] \-\-plot\-dir=DIR RESULT\&.json \&.\&.\&.
 
 onefite list [models|aliases] [\-\-quiet]
 onefite help MODEL [KEY] [\-\-quiet]
@@ -754,8 +755,8 @@ onefite \-\-help, onefite man, onefite list models, onefite help MODEL, https://
 .RS 4m
 .EX
 sub MAIN (
-	"inverse\-laplace",
-	Bool :$protocol\-version!,
+	"inverse\-laplace", 
+	Bool :$protocol\-version!, 
 )
 
 .EE
@@ -768,7 +769,56 @@ Report the supported Inverse Laplace protocol
 .RS 4m
 .EX
 sub MAIN (
-	"inverse\-laplace",
+	"inverse\-laplace", 
+	*@results, # saved solve results (the JSON a solve writes), in stack order
+	Bool :$stack\-results!, # draw only the stack, from the results, into \-\-plot\-dir
+	Str :$plot\-dir = "", # the folder to draw into
+	Int :$stack\-by = 1, # order by this value of each block's # DATA line (1 = the first after "="); 0 = block order
+	Bool :$stack\-perspective = Bool::False, # draw the stack at an angle, each profile moved right along the time axis
+	Bool :$json = Bool::True, # JSON output (the default)
+)
+
+.EE
+.RE
+.PP
+Draw one stack of relaxation\-time profiles from saved solve results
+
+.SS class *@results
+
+.PP
+saved solve results (the JSON a solve writes), in stack order
+
+.SS class Bool :$stack-results!
+
+.PP
+draw only the stack, from the results, into \-\-plot\-dir
+
+.SS class Str :$plot-dir = ""
+
+.PP
+the folder to draw into
+
+.SS class Int :$stack-by = 1
+
+.PP
+order by this value of each block's # DATA line (1 = the first after "="); 0 = block order
+
+.SS class Bool :$stack-perspective = Bool::False
+
+.PP
+draw the stack at an angle, each profile moved right along the time axis
+
+.SS class Bool :$json = Bool::True
+
+.PP
+JSON output (the default)
+
+.SS sub MAIN
+
+.RS 4m
+.EX
+sub MAIN (
+	"inverse\-laplace", 
 	Str:D $input, # text file or saved OFE JSON
 	Str :$time\-unit = "", # measured time unit, s, ms or us (default: from each block's X\-axis label)
 	Bool :$json = Bool::True, # JSON output (the default)
@@ -796,6 +846,8 @@ sub MAIN (
 	Bool :$reduced\-chi2 = Bool::False, # draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
 	Int :$num = 0, # points of the drawn decay curve (default: the engine's Num, else 100)
 	Str :$symbol\-size = "", # symbol size of the measured points, as a fit of data files takes it (data files only: an OFE JSON keeps its SymbSize; with \-\-plot\-dir)
+	Int :$stack\-by, # order the stack of profiles by this value of each block's # DATA line (1 = the first after "=", the default); 0 = block order (with \-\-plot\-dir)
+	Bool :$stack\-perspective = Bool::False, # draw the stack of profiles at an angle, each moved right along the time axis (with \-\-plot\-dir)
 )
 
 .EE
@@ -937,6 +989,16 @@ points of the drawn decay curve (default: the engine's Num, else 100)
 
 .PP
 symbol size of the measured points, as a fit of data files takes it (data files only: an OFE JSON keeps its SymbSize; with \-\-plot\-dir)
+
+.SS class Int :$stack-by
+
+.PP
+order the stack of profiles by this value of each block's # DATA line (1 = the first after "=", the default); 0 = block order (with \-\-plot\-dir)
+
+.SS class Bool :$stack-perspective = Bool::False
+
+.PP
+draw the stack of profiles at an angle, each moved right along the time axis (with \-\-plot\-dir)
 
 .SS sub MAIN
 
