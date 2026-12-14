@@ -130,6 +130,25 @@ else {
     skip 'plot-go not on PATH', 1;
 }
 
+# Codex audit: an input named as one of the plot files, in --plot-dir,
+# was overwritten. Drawing is refused before anything is written (OFE-Go's
+# TestInversionPlotsRefuseToReplaceTheInput is the twin).
+{
+    my $rows = (^20).map({ my $x = 0.001 * 10 ** (3 * $_ / 19); "$x { exp(-$x/0.01) + 0.4*exp(-$x/0.5) }\n" }).join;
+    for <fit-curves-1 fit-curves-1.pdf profile-1.agr fit1.agr-par profile1.agr-par fit-residues-1.res> -> $name {
+        my $d = $*TMPDIR.add("ofe-inverse-laplace-clash-$*PID");
+        $d.mkdir;
+        LEAVE { try { .unlink for $d.dir; $d.rmdir } }
+        $d.add($name).spurt($rows);
+        my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+            "--plot-dir=$d", $d.add($name).Str, :out, :err;
+        $p.out.slurp(:close);
+        my $err = $p.err.slurp(:close);
+        ok $p.exitcode != 0 && $err.contains('would be overwritten') && $d.add($name).slurp eq $rows && $d.dir.elems == 1,
+            "an input named $name is refused and left as it was";
+    }
+}
+
 # Measured uncertainties are reported whatever the weighting; only
 # --weights=auto requires them valid.
 {
