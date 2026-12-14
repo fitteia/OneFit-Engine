@@ -302,10 +302,11 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!,
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
                    Str:D :$window!, Str:D :$version!, :%plot) is export {
-    die "give one input file and --time-unit=s, ms or us"
-        unless $path.chars && $time-unit eq any('s', 'ms', 'us');
+    die "give one input file; --time-unit, when given, is s, ms or us"
+        unless $path.chars && $time-unit eq any('', 's', 'ms', 'us');
     my %settings = :$bins, :$baseline, :$weights, :$penalty, window => Nil;
-    my %reply = schemaVersion => 1, timeUnit => $time-unit, operation => 'list';
+    my %reply = schemaVersion => 1, operation => 'list';
+    %reply<timeUnit> = $time-unit if $time-unit.chars;
     my @grid;
     unless $list-blocks {
         die "give positive, increasing --min-time and --max-time"
@@ -364,6 +365,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
     for @sources.kv -> $i, $rows {
         next if %ids && !%ids{$i + 1};
         @results.push(read-block($i + 1, $rows, :%settings, :list($list-blocks), :@grid, :%cache));
+        @results.tail<unit> = time-unit($time-unit, $rows, %engine, @results.elems - 1);
         @chunks.push($rows);
     }
     %reply<blocks> = @results.Array;
@@ -372,7 +374,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
             unless %plot<num>;
         my @drawn = (^@results).grep({ @results[$_]<status> eq 'ok' })
                                .map({ %( block => @results[$_], chunk => @chunks[$_], position => $_ ) });
-        %reply<plotWarnings> = write-plots(%engine, $time-unit, @grid, @results.elems, @drawn, %plot).Array;
+        %reply<plotWarnings> = write-plots(%engine, @grid, @results.elems, @drawn, %plot).Array;
     }
     say to-json(%reply);
 }
@@ -384,7 +386,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
 # and profile-{ID}.agr/.pdf draws the relaxation-time profile in the same
 # style. Files are named by block ID. A failure is a warning: the solution
 # is already in the JSON. OFE-Go's inverse_laplace_plot.go is the twin.
-sub write-plots(%engine, Str:D $unit, @grid, Int:D $selected, @blocks, %opt --> List) {
+sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
     my @warnings;
     my $dir = %opt<dir>.IO;
     $dir.mkdir;
@@ -421,7 +423,7 @@ sub write-plots(%engine, Str:D $unit, @grid, Int:D $selected, @blocks, %opt --> 
             $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
             $gb.No($id - 1);
             write-decay($gb, %b, @grid, %opt, $dir);
-            write-profile($gb, %b, @grid, $unit, $dir);
+            write-profile($gb, %b, @grid, $dir);
             CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
         }
     }
@@ -495,11 +497,12 @@ sub copy-axis($from, Str $tag) {
     $axis
 }
 
-sub write-profile($gb, %b, @grid, Str $unit, IO::Path $dir) {
+sub write-profile($gb, %b, @grid, IO::Path $dir) {
     my $id = %b<id>;
-    my %unit = s => 's', ms => 'ms', us => '\xm\f{}s';
+    my $label = 'relaxation time';
+    $label ~= " ({ %b<unit>.subst('µ', '\xm\f{}', :g) })" if %b<unit>.chars;
     my $x = copy-axis($gb.Graph.Xaxis, 'XAXIS');
-    $x.h<type label format precision> = 'Logarithmic', "relaxation time ({ %unit{$unit} })", 'power', '0';
+    $x.h<type label format precision> = 'Logarithmic', $label, 'power', '0';
     $x.auto(True);
     $x.scale(min => @grid[0], max => @grid[*-1], nt => 5, :auto);
     my $y = copy-axis($gb.Graph.Yaxis, 'YAXIS');
@@ -532,4 +535,30 @@ sub write-profile($gb, %b, @grid, Str $unit, IO::Path $dir) {
     # The profile's points are many and close: draw only its line.
     $dir.add($par).spurt: $dir.add($par).slurp.subst(/^^ (\s* '@'? \s* 's0 symbol ') \d+ $$/, { "{$0}0" }, :g);
     plot-go($dir, $data, $base, $par);
+}
+
+# The unit of a block's recorded times: --time-unit when given, else the one
+# its X axis is labelled with, as the user set it when preparing the data -
+# the block's own # XAXIS label, else the engine's Xname (its entry for the
+# block's position among the selected blocks) - written in parentheses at
+# the label's end, as in "\xt\f{} (s)". A label in arbitrary units ("x axis
+# (a.u)", the default) or without parentheses gives no unit. The unit only
+# labels results: times are used as they are. OFE-Go's inversionUnit.
+sub time-unit(Str $explicit, Str $chunk, %engine, Int $position --> Str) {
+    return 'µs' if $explicit eq 'us';
+    return $explicit if $explicit.chars;
+    for $chunk.lines -> $line {
+        my @words = $line.words;
+        if @words.elems > 1 && @words[0] eq '#' && @words[1] eq 'XAXIS' {
+            return label-unit(@words.elems > 9 ?? @words[9..*].join(' ') !! '');
+        }
+    }
+    my @names = (%engine<Xname> // '').Str.split(/ '\\'+ ',' /);
+    label-unit(@names[min($position, @names.end)])
+}
+
+sub label-unit(Str $label --> Str) {
+    return '' unless $label ~~ / '(' (<-[()]>*) ')' \s* $ /;
+    my $unit = $0.Str.trim;
+    $unit ~~ m:i/^ [ 'a' '.'? \s* 'u' '.'? | 'arb' '.'? \s* 'unit' 's'? | 'u' '.'? \s* 'a' '.'? ] $/ ?? '' !! $unit
 }

@@ -24,7 +24,7 @@ onefite fit INPUT-FILE [OPTIONS]
 onefite fit FIT FIT ... | @JOBS-FILE [OPTIONS]
 onefite random FUNCTION [DATA-FILE ...] [OPTIONS]
 onefite plot INPUT-FILE [OPTIONS]
-onefite inverse-laplace --time-unit=UNIT [OPTIONS] INPUT-FILE
+onefite inverse-laplace [--time-unit=UNIT] [OPTIONS] INPUT-FILE
 
 onefite list [models|aliases] [--quiet]
 onefite help MODEL [KEY] [--quiet]
@@ -896,7 +896,7 @@ multi MAIN('inverse-laplace', Bool :$protocol-version!) {
 #| Analyse measured magnetization decays with fixed smoothing
 multi MAIN('inverse-laplace',
     Str:D $input,                     #= text file or saved OFE JSON
-    Str :$time-unit!,                 #= measured time unit (s, ms or us)
+    Str :$time-unit = '',             #= measured time unit, s, ms or us (default: from each block's X-axis label)
     Bool :$json = True,                #= JSON output (the default)
     Bool :$list-blocks = False,        #= inspect measured blocks without solving
     Str :$blocks = '',                #= comma-separated source block IDs

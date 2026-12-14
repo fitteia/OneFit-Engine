@@ -42,13 +42,15 @@ if $probe.exitcode == 0 {
     LEAVE { try $json.unlink; try { .unlink for $plots.dir; $plots.rmdir } }
     $json.spurt: to-json(%(
         Dados => "# DATA dum = 1\n# TAG = first\n# XAXIS Normal 0 10 1 1 decimal 0 \\xt\\f\{\} (s)\n$rows# DATA dum = 2\n# TAG = second\n$rows",
-        Xmin => '0.00001', Xmax => '5', Ymin => '-1', Ymax => '4', Num => '50'));
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--time-unit=s', '--blocks=2',
+        Xmin => '0.00001', Xmax => '5', Ymin => '-1', Ymax => '4', Num => '50', Xname => '\\xt\\4(s)'));
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--blocks=2',
         '--min-time=1e-5', '--max-time=10', '--lambda=0.1', "--plot-dir=$plots", '--logx', '--error-bars',
         $json.Str, :out, :err;
     my %r = from-json($p.out.slurp(:close));
     $p.err.slurp(:close);
     is-deeply %r<plotWarnings>.List, (), 'plots written without warnings';
+    nok %r<timeUnit>:exists, 'no unit was given';
+    is %r<blocks>[0]<unit>, 's', "the unit is the data's own (Xname)";
     ok $plots.add($_).e, "$_ written"
         for <fit-curves-2.agr fit-curves-2.pdf fit2.agr-par fit-residues-2.res profile-2.agr profile-2.pdf>;
     my $decay = $plots.add('fit2.agr-par').slurp;
