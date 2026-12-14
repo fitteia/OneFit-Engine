@@ -346,6 +346,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
         }
     }
     my %block = :$id, :$tag, status => 'ok', pointCount => 0;
+    with data-values($text) { %block<data> = $_ if .elems }
     my num @times;
     my num @observed;
     my num @sigma;
@@ -519,10 +520,16 @@ sub plot-files(Int $id) {
 # named fit-curves-1 in --plot-dir, say): nothing has been written yet, and
 # the input is never overwritten. OFE-Go's inputAmongPlotFiles is the twin.
 sub input-among-plot-files($input, $dir, @blocks) {
-    my $in = $input.IO;
-    return unless $in.e;
-    for @blocks -> %b {
-        for plot-files(%b<block><id>.Int) -> $name {
+    input-among-files(($input,), $dir, (|stack-files(), |@blocks.map({ |plot-files(.<block><id>.Int) })));
+}
+
+# Refuse when one of the named files in $dir is one of the inputs (the same
+# file, whatever its name or link). OFE-Go's inputAmongFiles.
+sub input-among-files(@inputs, $dir, @names) {
+    for @inputs -> $input {
+        my $in = $input.IO;
+        next unless $in.e;
+        for @names -> $name {
             my $out = $dir.IO.add($name);
             die "the input $input would be overwritten by the plot file $name: choose another --plot-dir or rename the input"
                 if $out.e && $out.inode == $in.inode && $out.dev == $in.dev;
@@ -538,7 +545,12 @@ sub input-among-plot-files($input, $dir, @blocks) {
 # block is not drawn (its earlier plots stay). OFE-Go's clearPlotFiles is
 # the twin.
 sub clear-plot-files(IO::Path $dir, Int $id) {
-    my @names = plot-files($id);
+    clear-files($dir, plot-files($id));
+}
+
+# clear-plot-files for any names: all checked, then all removed (OFE-Go's
+# clearFiles).
+sub clear-files(IO::Path $dir, @names) {
     for @names -> $name {
         my $f = $dir.add($name);
         next if $f.l || !$f.e;
@@ -598,6 +610,15 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
         }
     }
+    # The stack of all the solved profiles, when there are two or more.
+    my @sources = @blocks.map({ .<block> });
+    my $unit = @sources.map({ .<unit> // '' }).first(*.chars) // '';
+    my ($entries, $notes) = stack-entries(@sources, %opt<stack-by> // 1);
+    @warnings.push("stack: $_") for @$notes;
+    try {
+        write-stack($dir, @grid, $unit, @$entries, ?%opt<perspective>);
+        CATCH { default { @warnings.push: "stack: plot not written: { .message }" } }
+    }
     @warnings.List
 }
 
@@ -635,11 +656,16 @@ sub curve-times($axis, @data, Int $num is copy) {
 }
 
 sub plot-go(IO::Path $dir, Str $data, Str $base, Str $par) {
+    plot-go-args($dir, $base, ('-settype', 'xydy', $data, '-nxy', $base, '-param', $par));
+}
+
+# plot-go drawing $base.agr/.eps/.pdf in $dir from its input arguments (the
+# data files and -param). OFE-Go's runPlotGoArgs.
+sub plot-go-args(IO::Path $dir, Str $base, @input) {
     # an earlier run's: only what this one draws counts
     $dir.add("$base.$_").unlink for <agr eps pdf>;
     for <EPS PDF> -> $device {
-        my @args = '-settype', 'xydy', $data, '-nxy', $base, '-param', $par,
-                   '-hdevice', $device, '-hardcopy', '-printfile', $base ~ '.' ~ $device.lc;
+        my @args = |@input, '-hdevice', $device, '-hardcopy', '-printfile', $base ~ '.' ~ $device.lc;
         @args.append('-saveall', "$base.agr") if $device eq 'EPS';
         my $p = run 'plot-go', |@args, :cwd($dir), :out, :err;
         my $out = $p.out.slurp(:close) ~ $p.err.slurp(:close);
@@ -758,4 +784,209 @@ sub label-unit(Str $label --> Str) {
     return '' unless $label ~~ / '(' (<-[()]>*) ')' \s* $ /;
     my $unit = $0.Str.trim;
     $unit ~~ m:i/^ [ 'a' '.'? \s* 'u' '.'? | 'arb' '.'? \s* 'unit' 's'? | 'u' '.'? \s* 'a' '.'? ] $/ ?? '' !! $unit
+}
+
+# The stack draws every solved block's relaxation-time profile in one plot,
+# each normalised to area 1 (over log10 of the relaxation time) and raised
+# above the one before it, filled white so a profile hides the ones behind
+# it. Profiles are ordered by a value of their "# DATA" line (--stack-by=K,
+# the K-th value after "="; 0 = block order). With --stack-perspective each
+# profile is also moved right along the time axis, a waterfall seen at an
+# angle: then only the front profile sits on the axis's own times. OFE-Go's
+# inverse_laplace_stack.go is the twin.
+constant STACK = 'profiles-stack';
+
+sub stack-files() { STACK, "{STACK}.agr", "{STACK}.eps", "{STACK}.pdf", "{STACK}.agr-par" }
+
+# The values of a block's "# DATA" line: its words after "=" (up to a
+# second "=", as the block reader takes them).
+sub data-values(Str $chunk) {
+    for $chunk.lines -> $line {
+        my @w = $line.words;
+        if @w.elems > 1 && @w[0] eq '#' && @w[1] eq 'DATA' {
+            my @parts = $line.split('=');
+            return () if @parts.elems < 2;
+            return @parts[1].words.List;
+        }
+    }
+    ()
+}
+
+# A profile's area over log10 of the relaxation time (the sum of its
+# amplitudes); 0 when it has none to divide by.
+sub stack-area(%b) {
+    my $area = [+] (%b<amplitude> // ()).map(*.Num);
+    $area > 0 && $area != Inf && (%b<densityPerDecade> // ()).elems ?? $area !! 0
+}
+
+# The blocks in stack order, each profile divided by its area. A block
+# without a positive area is left out with a warning; when a block has no
+# number as its stack-by-th DATA value the whole stack falls back to block
+# order and says so. No stack below two profiles.
+sub stack-entries(@sources, Int $stack-by) {
+    my @warnings;
+    my @kept;
+    for @sources -> %s {
+        if stack-area(%s) > 0 { @kept.push(%s) }
+        else { @warnings.push("block %s<id>: no positive area, left out of the stack") }
+    }
+    return ((), ()) if @kept.elems < 2;
+    # Plain columns have no DATA line: block order, nothing to warn about.
+    my $by-value = $stack-by > 0 && so @kept.first({ (.<data> // ()).elems });
+    my @values;
+    if $by-value {
+        for @kept -> %s {
+            my @d = (%s<data> // ()).List;
+            my $v = $stack-by <= @d.elems ?? read-number(~@d[$stack-by - 1]) !! Nil;
+            unless $v.defined {
+                @warnings.push("stack in block order: block %s<id> has no number as DATA value $stack-by");
+                $by-value = False;
+                last;
+            }
+            @values.push($v);
+        }
+    }
+    my @entries = (^@kept).map(-> $i {
+        my %s := @kept[$i];
+        my $area = stack-area(%s);
+        my $label = %s<tag> // '';
+        $label = "block%s<id>" unless $label.chars;
+        $label = ~%s<data>[$stack-by - 1] if $by-value;
+        %( :$label, value => ($by-value ?? @values[$i] !! 0e0),
+           density => %s<densityPerDecade>.map({ .Num / $area }).List )
+    });
+    @entries = @entries.sort({ .<value> }) if $by-value;   # sort is stable
+    (@entries.List, @warnings.List)
+}
+
+# profiles-stack(.agr/.eps/.pdf) in $dir from the profiles on @grid, through
+# the parameter file a profile gets, changed for a stack: no frame, no Y
+# scale, ticks out on the bottom axis only, one white-filled line set per
+# profile, back to front.
+sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
+    my $n = @entries.elems;
+    return if $n < 2;
+    clear-files($dir, stack-files());
+    my $peak = @entries.map({ .<density>.max }).max;
+    die "the profiles are all zero" unless $peak > 0;
+    my $dy = $peak * min(1e0, 2.5e0 / ($n - 1));
+    my $dx = $perspective ?? 0.25e0 * log10(@grid[*-1] / @grid[0]) / ($n - 1) !! 0e0;
+    my &shift = -> $i { 10e0 ** ($dx * $i) };
+    my $gb = Block.new.No(0).read("# DATA \n# TAG = stack\n1 1\n2 2\n3 3\n", :quiet);
+    my $label = 'relaxation time';
+    $label ~= " ({ $unit.subst('µ', '\xm\f{}', :g) })" if $unit.chars;
+    my $x = copy-axis($gb.Graph.Xaxis, 'XAXIS');
+    $x.h<type label format precision> = 'Logarithmic', $label, 'power', '0';
+    $x.auto(True);
+    # room on the right for the labels
+    $x.scale(min => @grid[0], max => @grid[*-1] * shift($n - 1) * 8, nt => 5, :auto);
+    my $y = copy-axis($gb.Graph.Yaxis, 'YAXIS');
+    $y.h<type label> = 'Normal', 'amplitude per decade, area 1';
+    $y.auto(True);
+    $y.scale(min => 0, max => ($peak + $dy * ($n - 1)) * 1.02e0, nt => 5, :auto);
+    $y.h<min> = 0;
+    $gb.Graph.Xaxis = $x;
+    $gb.Graph.Yaxis = $y;
+    $gb.Graph.Curves = (%( |$gb.Graph.Curves[0], errorbars => 'off' ),);
+    # write-agr writes fit1.agr-par: into a folder of its own, never over a
+    # block's
+    my $tmp = $dir.add(".inverse-laplace-stack-{ $*PID }-{ (^1_000_000_000).pick }");
+    $tmp.mkdir;
+    my $par;
+    {
+        LEAVE { .unlink for $tmp.dir; $tmp.rmdir }
+        $gb.Graph.path(~$tmp);
+        $gb.Graph.gph = STACK;
+        $tmp.add(STACK).spurt('');
+        $gb.write-agr(:path(~$tmp));
+        $par = $tmp.add('fit1.agr-par').slurp;
+    }
+    my @set = $par.lines.grep(/^ \s* 's0 '/);
+    die "the plot parameters have no set to copy" unless @set;
+    my $sets = (^$n).map(-> $k {
+        @set.map(-> $line is copy {
+            $line = $line.subst('s0 ', "s$k ");
+            my @w = $line.words;
+            my $key = @w[1] eq 'legend' ?? 'legend' !! @w[1 .. min(@w.end, 2)].join(' ');
+            given $key {
+                when 'type xydy' | 'type xy' { $line = "    s$k type xy" }
+                when /^ 'symbol ' \d+ $/     { $line = "    s$k symbol 0" }
+                when 'line type'             { $line = "    s$k line type 1" }
+                when 'line linewidth'        { $line = "    s$k line linewidth 1.0" }
+                when 'line color'            { $line = "    s$k line color 1" }
+                when 'fill type'             { $line = "    s$k fill type 1" }
+                when 'fill color'            { $line = "    s$k fill color 0" }
+                when 'fill pattern'          { $line = "    s$k fill pattern 1" }
+                # legend off: the PDF shows none; the interactive plot
+                # names the profile by it
+                when 'legend'                { $line = "    s$k legend \"{ @entries[$n - 1 - $k]<label>.subst('"', "'", :g) }\"" }
+            }
+            $line
+        }).join("\n")
+    }).join("\n");
+    my %swap = 'xaxis bar off' => '    xaxis  bar on',
+               'xaxis tick in' => '    xaxis  tick out', 'xaxis tick both' => '    xaxis  tick out',
+               'xaxis tick place both' => '    xaxis  tick place normal', 'xaxis tick place opposite' => '    xaxis  tick place normal',
+               'xaxis ticklabel place both' => '    xaxis  ticklabel place normal', 'xaxis ticklabel place opposite' => '    xaxis  ticklabel place normal',
+               'yaxis tick on' => '    yaxis  tick off', 'yaxis ticklabel on' => '    yaxis  ticklabel off',
+               'legend on' => '    legend off', 'frame linestyle 1' => '    frame linestyle 0';
+    my @lines;
+    for $par.split("\n") -> $line is copy {
+        next if $line ~~ /^ \s* 's' \d+ ' '/;
+        $line = %swap{$line.words.join(' ')} // $line;
+        @lines.push($line);
+        @lines.push($sets) if $line.trim eq 'frame background pattern 0' | 'frame background pattern 1';
+    }
+    my $text = @lines.join("\n").subst(/^^ (\s* 'string def ') '"[' <-["\n]>* ']"' $$/, { "{$0}\"\"" }, :g);
+    die "the plot parameters have no frame to put the sets after" unless $text.contains('    s0 type xy');
+    # Labels: about ten, evenly spread, the last always.
+    my $every = max(1, ceiling($n / 10));
+    my $labels = (^$n).grep({ $_ %% $every || $_ == $n - 1 }).map(-> $i {
+        sprintf("with string\n    string on\n    string loctype world\n    string g0\n    string %.6g, %.6g\n" ~
+                "    string color 1\n    string rot 0\n    string font 4\n    string just 0\n    string char size 0.700000\n    string def \"%s\"\n",
+                @grid[*-1] * shift($i) * 1.3e0, $dy * $i, @entries[$i]<label>.subst('"', "'", :g))
+    }).join;
+    $text = $text.subst(/\n+ $/, '') ~ "\n" ~ $labels;
+    my $data = (reverse ^$n).map(-> $i {
+        my ($off, $s) = $dy * $i, shift($i);
+        sprintf("%.10g %.10g\n", @grid[0] * $s, $off) ~
+        (^@grid).map({ sprintf("%.10g %.10g\n", @grid[$_] * $s, @entries[$i]<density>[$_] + $off) }).join ~
+        sprintf("%.10g %.10g\n&\n", @grid[*-1] * $s, $off)
+    }).join;
+    $dir.add("{STACK}.agr-par").spurt($text);
+    $dir.add(STACK).spurt($data);
+    plot-go-args($dir, STACK, ('-settype', 'xy', STACK, '-param', "{STACK}.agr-par"));
+}
+
+# One stack from saved solve results (the JSON a solve writes, one per input
+# file), in the order given: what a batch of files shares. Their grids must
+# be the same. OFE-Go's stackResults.
+sub inverse-laplace-stack(@paths, Str:D :$plot-dir!, Int:D :$stack-by!, Bool:D :$perspective!) is export {
+    die "--stack-results draws into --plot-dir from one or more saved solve results"
+        unless $plot-dir.chars && @paths;
+    die "--stack-by must be 0 (block order) or a DATA value's position, 1 or more" if $stack-by < 0;
+    my (@grid, $unit, @sources);
+    for @paths -> $path {
+        my %r = from-json($path.IO.slurp);
+        die "$path: not a solve result (no grid)" unless (%r<grid> // ()).elems >= 2;
+        my @g = %r<grid>.map(*.Num);
+        if !@grid { @grid = @g }
+        elsif @g.elems != @grid.elems || (^@g).first({ abs(@g[$_] - @grid[$_]) > 1e-9 * abs(@grid[$_]) }).defined {
+            die "$path: its relaxation-time grid differs from @paths[0]'s";
+        }
+        for (%r<blocks> // ()).grep({ .<status> eq 'ok' }) -> %b {
+            $unit //= %b<unit> if (%b<unit> // '').chars;
+            @sources.push(%b);
+        }
+    }
+    my ($entries, $notes) = stack-entries(@sources, $stack-by);
+    die "a stack needs at least two solved profiles" if $entries.elems < 2;
+    my $dir = $plot-dir.IO;
+    $dir.mkdir;
+    input-among-files(@paths, $dir, stack-files());
+    my $probe = run 'plot-go', '-version', :out, :err;
+    $probe.out.slurp(:close); $probe.err.slurp(:close);
+    die "plots not written: plot-go not found" unless $probe.exitcode == 0;
+    write-stack($dir, @grid, $unit // '', @$entries, $perspective);
+    say to-json(%( schemaVersion => 1, operation => 'stack', plotWarnings => $notes.Array ));
 }
