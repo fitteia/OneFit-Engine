@@ -495,6 +495,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
             unless %plot<num>;
         my @drawn = (^@results).grep({ @results[$_]<status> eq 'ok' })
                                .map({ %( block => @results[$_], chunk => @chunks[$_], position => $_ ) });
+        input-among-plot-files($path, %plot<dir>, @drawn);
         %reply<plotWarnings> = write-plots(%engine, @grid, @results.elems, @drawn, %plot).Array;
     }
     say to-json(%reply);
@@ -507,6 +508,28 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
 # and profile-{ID}.agr/.pdf draws the relaxation-time profile in the same
 # style. Files are named by block ID. A failure is a warning: the solution
 # is already in the JSON. OFE-Go's inverse_laplace_plot.go is the twin.
+# The files drawing block $id writes into the plot folder (the contract's
+# names).
+sub plot-files(Int $id) {
+    |(("fit-curves-$id", "profile-$id").map({ $_, "$_.agr", "$_.eps", "$_.pdf" }).flat),
+    "fit$id.agr-par", "profile$id.agr-par", "fit-residues-$id.res"
+}
+
+# Refuse to draw when a plot file would replace the input itself (an input
+# named fit-curves-1 in --plot-dir, say): nothing has been written yet, and
+# the input is never overwritten. OFE-Go's inputAmongPlotFiles is the twin.
+sub input-among-plot-files($input, $dir, @blocks) {
+    my $in = $input.IO;
+    return unless $in.e;
+    for @blocks -> %b {
+        for plot-files(%b<block><id>.Int) -> $name {
+            my $out = $dir.IO.add($name);
+            die "the input $input would be overwritten by the plot file $name: choose another --plot-dir or rename the input"
+                if $out.e && $out.inode == $in.inode && $out.dev == $in.dev;
+        }
+    }
+}
+
 sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
     my @warnings;
     my $dir = %opt<dir>.IO;
