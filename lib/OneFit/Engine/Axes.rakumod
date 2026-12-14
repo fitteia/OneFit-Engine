@@ -1,5 +1,19 @@
 unit module OneFit::Engine::Axes;
 
+# A computed axis value from floating-point data (Num) without the binary
+# noise: the shortest decimal within tol, as OFE-Go's grammar prints them
+# (format_near in rust/grammar/src/axes.rs, onefite-native b883e2a and
+# ac09d8f). Exact fractions (Rat, the fits' data) and given bounds are
+# kept as they are.
+sub near($n, $tol) {
+    return $n unless $n ~~ Num && $n.abs < Inf && $n != 0 && $tol > 0;
+    for 0 ..^ 17 -> $digits {
+        my $r = sprintf("%.{$digits}e", $n).Num;
+        return $r if abs($r - $n) <= $tol;
+    }
+    $n
+}
+
 class Axis is export {
     has %!axis = %(
 	auto      => True,
@@ -41,10 +55,11 @@ class Axis is export {
 	    %!axis<step> = ($max-$min)/$nt; # unrouded step
 	    my $mag  = 10**(floor(log10(%!axis<step>)));
 	    %!axis<step> = (2,5,10).grep( { $_*$mag >= %!axis<step> } )[0] * $mag; # rounded step
+	    %!axis<step> = near(%!axis<step>, %!axis<step> * 1e-9);
 	    %!axis<min max>=($min, $max);
 	    if $auto.Bool {
-		%!axis<min>  = floor(($min-%!axis<step>/4)/%!axis<step>)*%!axis<step>;
-		%!axis<max>  = ceiling(($max+%!axis<step>/4)/%!axis<step>)*%!axis<step>;
+		%!axis<min>  = near(floor(($min-%!axis<step>/4)/%!axis<step>)*%!axis<step>, %!axis<step> * 1e-9);
+		%!axis<max>  = near(ceiling(($max+%!axis<step>/4)/%!axis<step>)*%!axis<step>, %!axis<step> * 1e-9);
 	    }
 	    %!axis<precision>=abs(log10(%!axis<step>).floor) if log10(%!axis<step>).floor < 0;
 	}
@@ -53,8 +68,8 @@ class Axis is export {
 	    %!axis<ticks> = 9;
 	    %!axis<min max>=($min, $max);
 	    if $auto.Bool {
-		%!axis<min>  = 0.9*$min;
-		%!axis<max>  = 1.1*$max;
+		%!axis<min>  = near(0.9*$min, abs(0.9*$min) * 1e-12);
+		%!axis<max>  = near(1.1*$max, abs(1.1*$max) * 1e-12);
 	    }
 	    %!axis<precision> = 0;
 	    %!axis<format>    = "power";
@@ -67,15 +82,16 @@ class Axis is export {
 	    %!axis<step> = ($max-$min)/$nt; # unrouded step 
 	    my $mag  = 10**(floor(log10(%!axis<step>)));
 	    %!axis<step> = (2,5,10).grep( { $_*$mag >= %!axis<step> } )[0] * $mag; # rounded step
-	    %!axis<min>  = floor(($min-%!axis<step>/4)/%!axis<step>)*%!axis<step>;
-	    %!axis<max>  = ceiling(($max+%!axis<step>/4)/%!axis<step>)*%!axis<step>;
+	    %!axis<step> = near(%!axis<step>, %!axis<step> * 1e-9);
+	    %!axis<min>  = near(floor(($min-%!axis<step>/4)/%!axis<step>)*%!axis<step>, %!axis<step> * 1e-9);
+	    %!axis<max>  = near(ceiling(($max+%!axis<step>/4)/%!axis<step>)*%!axis<step>, %!axis<step> * 1e-9);
 	    %!axis<precision>=abs(log10(%!axis<step>).floor) if log10(%!axis<step>).floor < 0;
 	}
 	else {
 	    %!axis<step> = 10;
 	    %!axis<ticks> = 9;
-	    %!axis<min>  = 0.9*$min;
-	    %!axis<max>  = 1.1*$max;
+	    %!axis<min>  = near(0.9*$min, abs(0.9*$min) * 1e-12);
+	    %!axis<max>  = near(1.1*$max, abs(1.1*$max) * 1e-12);
 	    %!axis<precision> = 0;
 	    %!axis<format>    = "power";
 
