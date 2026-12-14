@@ -27,8 +27,30 @@ ok $block<weightedResidualSS> < 1e-5, 'reconstructs the measured decay';
 ok $block<amplitude>.all >= 0, 'all bin amplitudes are nonnegative';
 
 my $version = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--protocol-version', :out, :err;
-is $version.out.slurp(:close).trim, '2', 'protocol 2: plots drawn as a fit draws them';
+is $version.out.slurp(:close).trim, '3', 'protocol 3: uniform penalty';
 $version.err.slurp(:close);
+
+# Uniform penalty (OFE-Go's TestInverseLaplaceUpenFlags is the twin).
+sub ilp(*@args) {
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--min-time=0.1', '--max-time=1000',
+        '--lambda=0.01', |@args, $file.Str, :out, :err;
+    my $out = $p.out.slurp(:close);
+    my $err = $p.err.slurp(:close);
+    ($p.exitcode, $out, $err)
+}
+my ($code, $out, $err) = ilp('--upen-betac=1');
+isnt $code, 0, 'a uniform-penalty constant needs --penalty=upen';
+($code, $out, $err) = ilp('--penalty=upen', '--upen-beta0=0');
+isnt $code, 0, 'beta0 = 0 is refused';
+($code, $out, $err) = ilp('--penalty=upen', '--upen-betap=0.1');
+is $code, 0, 'uniform penalty solves' or diag $err;
+my %u = from-json($out);
+is-deeply %u<settings><upen>, { beta0 => 1e-4, betaP => 0.1e0, betaC => 0.02e0 }, 'the constants, defaults and given';
+my $report = %u<blocks>[0]<upen>;
+ok $report<converged> && $report<passes> >= 1, 'successive solutions agree';
+is $report<lambda>.elems, 94, 'one coefficient per curvature term';
+ok $report<lambda>.all > 0, 'coefficients are positive';
+ok %u<blocks>[0]<amplitude>.all >= 0, 'amplitudes stay nonnegative';
 
 # --plot-dir draws as a fit draws: the block's own settings and the plot
 # options (OFE-Go's inverse_laplace_plot_test.go is the twin). Needs

@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-14" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: 6bfd872540b791a7
+.\" source: 74e6c17a71a4e7ef
 
 
 
@@ -779,7 +779,10 @@ sub MAIN (
 	Numeric :$max\-time, # maximum relaxation time
 	Int :$bins = 96, # number of logarithmic grid bins
 	Bool :$baseline = Bool::False, # fit a constant baseline
-	Str :$penalty = "curvature", # smoothing penalty: curvature or slope
+	Str :$penalty = "curvature", # smoothing penalty: curvature, slope or upen (uniform penalty: per\-point curvature coefficients, starting from \-\-lambda)
+	Numeric :$upen\-beta0, # uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with \-\-penalty=upen)
+	Numeric :$upen\-betap, # uniform penalty weight of the local slope (with \-\-penalty=upen)
+	Numeric :$upen\-betac, # uniform penalty weight of the local curvature (with \-\-penalty=upen)
 	Str :$weights = "auto", # use measured uncertainties or none
 	Numeric :$lambda, # nonnegative smoothing coefficient
 	Str :$plot\-dir = "", # draw each solved block, as a fit draws it, into this folder
@@ -852,7 +855,22 @@ fit a constant baseline
 .SS class Str :$penalty = "curvature"
 
 .PP
-smoothing penalty: curvature or slope
+smoothing penalty: curvature, slope or upen (uniform penalty: per\-point curvature coefficients, starting from \-\-lambda)
+
+.SS class Numeric :$upen-beta0
+
+.PP
+uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with \-\-penalty=upen)
+
+.SS class Numeric :$upen-betap
+
+.PP
+uniform penalty weight of the local slope (with \-\-penalty=upen)
+
+.SS class Numeric :$upen-betac
+
+.PP
+uniform penalty weight of the local curvature (with \-\-penalty=upen)
 
 .SS class Str :$weights = "auto"
 

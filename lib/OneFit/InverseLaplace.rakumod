@@ -98,6 +98,7 @@ class InversionDesign {
     has $.centered;
     has $.means;
     has $.gram;
+    has $.data-gram;
     has $.differences;
 }
 
@@ -143,6 +144,7 @@ sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $p
             }
         }
     }
+    my num @data-gram = @gram;
     my @d = $penalty eq "slope" ?? (-1e0, 1e0) !! (1e0, -2e0, 1e0);
     for ^($n - @d.elems + 1) -> $i {
         for ^@d.elems -> $j {
@@ -160,10 +162,10 @@ sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $p
     }
     InversionDesign.new(times => @times.Array, sigma => @sigma.Array,
         weights => @weights, kernel => @kernel, centered => @centered,
-        means => @means, gram => @gram, differences => @d, :$weight-sum)
+        means => @means, gram => @gram, data-gram => @data-gram, differences => @d, :$weight-sum)
 }
 
-sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache) {
+sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache, :%upen) {
     my $design = %cache<design>;
     unless $design.defined && $design.times eqv @times.Array && $design.sigma eqv @sigma.Array {
         $design = make-design(@times, @sigma, @grid, $lambda, $baseline, $penalty);
@@ -194,6 +196,96 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
     return Nil unless @rhs.map({ finite($_) }).all;
     my $amplitude = nonnegative(@gram, @rhs, $n);
     return Nil unless $amplitude.defined;
+    return spectrum($design, @signal, @grid, $amplitude, $signal-mean, $lambda) unless %upen;
+    upen($design, @signal, @grid, @rhs, $amplitude, $signal-mean, $lambda, %upen)
+}
+
+# Uniform-penalty smoothing (Borgia, Brown and Fantazzini, J. Magn. Reson.
+# 132 (1998) 65 and 147 (2000) 273): the curvature penalty with one
+# coefficient per grid point, lambda_i = R / (N (beta0 + betaP maxSlope² +
+# betaC maxCurvature²)), the maxima over point i and its neighbours, R the
+# weighted residual sum of squares and N the number of grid points. It
+# starts from the fixed-lambda solution and recomputes the coefficients
+# from each solution until successive solutions differ by less than 1e-3
+# (relative) or 200 passes. beta0 is relative to the signal's largest
+# magnitude. OFE-Go's SolveUpen is the twin.
+sub upen($design, @signal, @grid, @rhs, $start, num $signal-mean, Num:D $lambda, %upen) {
+    my int $n = @grid.elems;
+    my int $rows = $n - 2;
+    my @d := $design.differences;
+    my @data-gram := $design.data-gram;
+    my num $scale = @signal.map(*.abs).max.Num;
+    $scale = 1e0 if $scale == 0;
+    my num $beta0 = %upen<beta0>.Num * $scale * $scale;
+    my num $beta-p = %upen<betaP>.Num;
+    my num $beta-c = %upen<betaC>.Num;
+    my $amplitude = $start;
+    my num @row-lambda = $lambda xx $rows;
+    my int $passes = 0;
+    my Bool $converged = False;
+    while $passes < 200 {
+        my $current = spectrum($design, @signal, @grid, $amplitude, $signal-mean, $lambda);
+        return Nil unless $current.defined;
+        my num $residual = $current<weightedResidualSS>;
+        for ^$rows -> $i {
+            # row i is the curvature at point i+1; its neighbours are
+            # points i..i+2: curvature rows i-1..i+1, slopes i..i+2
+            my num $curv = 0e0;
+            for max($i - 1, 0) .. min($i + 1, $rows - 1) -> $r {
+                my num $c = $amplitude[$r] - 2e0 * $amplitude[$r + 1] + $amplitude[$r + 2];
+                $curv = $c * $c if $c * $c > $curv;
+            }
+            my num $slope = 0e0;
+            for $i .. min($i + 2, $n - 2) -> $b {
+                my num $q = $amplitude[$b + 1] - $amplitude[$b];
+                $slope = $q * $q if $q * $q > $slope;
+            }
+            @row-lambda[$i] = $residual / ($n * ($beta0 + $beta-p * $slope + $beta-c * $curv));
+        }
+        my num @gram = @data-gram;
+        for ^$rows -> $row {
+            for ^@d.elems -> $j {
+                for 0 .. $j -> $k {
+                    @gram[($row + $j) * $n + $row + $k] += @row-lambda[$row] * @d[$j] * @d[$k];
+                }
+            }
+        }
+        for ^$n -> $i {
+            for 0 .. $i -> $j {
+                my num $value = @gram[$i * $n + $j];
+                return Nil unless finite($value);
+                @gram[$j * $n + $i] = $value;
+            }
+        }
+        my $next = nonnegative(@gram, @rhs, $n);
+        return Nil unless $next.defined;
+        $passes++;
+        my num $change = 0e0;
+        my num $size = 0e0;
+        for ^$n -> $j {
+            $change += ($next[$j] - $amplitude[$j]) ** 2;
+            $size += $next[$j] ** 2;
+        }
+        $amplitude = $next;
+        if $change <= 1e-6 * $size {
+            $converged = True;
+            last;
+        }
+    }
+    my %result = spectrum($design, @signal, @grid, $amplitude, $signal-mean, $lambda);
+    return Nil unless %result;
+    %result<upen> = { :$passes, :$converged, lambda => @row-lambda.Array };
+    %result<warnings>.push('upen-not-converged') unless $converged;
+    %result
+}
+
+sub spectrum($design, @signal, @grid, $amplitude, num $signal-mean, Num:D $lambda) {
+    my @weights := $design.weights;
+    my @kernel := $design.kernel;
+    my @means := $design.means;
+    my @d := $design.differences;
+    my int $m = @signal.elems;
+    my int $n = @grid.elems;
     my num $constant = $signal-mean;
     my num $roughness = 0e0;
     for ^$n -> $j {
@@ -224,7 +316,7 @@ sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseli
         @warnings.push('grid-edge-mass');
     }
     {
-        :$amplitude, reconstructed => @reconstructed, residuals => @residuals,
+        amplitude => $amplitude.Array, reconstructed => @reconstructed, residuals => @residuals,
         densityPerDecade => $amplitude.map(* / $width).Array,
         baseline => $constant, :$lambda,
         weightedResidualSS => $residual-ss, roughnessSS => $roughness,
@@ -288,7 +380,8 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
     return block-error(%block, 'insufficient-data', 'need at least three distinct measured times')
         if @times.unique.elems < 3;
     return %block if $list;
-    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>, %settings<penalty>, %cache);
+    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>,
+        %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
     %block{.key} = .value for $solved.pairs;
@@ -301,7 +394,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
 sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!,
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
-                   Str:D :$window!, Str:D :$version!, :%plot) is export {
+                   Str:D :$window!, Str:D :$version!, :%plot, :%upen-betas) is export {
     die "give one input file; --time-unit, when given, is s, ms or us"
         unless $path.chars && $time-unit eq any('', 's', 'ms', 'us');
     my %settings = :$bins, :$baseline, :$weights, :$penalty, window => Nil;
@@ -315,7 +408,17 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
                    log10($max-time) > log10($min-time);
         die "give finite nonnegative --lambda and choose 8–256 bins"
             unless $lambda.defined && finite($lambda.Num) && $lambda >= 0 && 8 <= $bins <= 256;
-        die "--penalty must be curvature or slope" unless $penalty eq any("curvature", "slope");
+        die "--penalty must be curvature, slope or upen" unless $penalty eq any("curvature", "slope", "upen");
+        if $penalty eq 'upen' {
+            my %upen = beta0 => 1e-4, betaP => 0.05e0, betaC => 0.02e0;
+            %upen{.key} = .value.Num for %upen-betas.pairs;
+            die "the uniform penalty needs a finite positive --upen-beta0 and finite nonnegative --upen-betap and --upen-betac"
+                unless %upen<beta0> > 0 && %upen<betaP> >= 0 && %upen<betaC> >= 0 && %upen.values.map({ finite($_) }).all;
+            %settings<upen> = %upen;
+        }
+        elsif %upen-betas {
+            die "--upen-beta0, --upen-betap and --upen-betac need --penalty=upen";
+        }
         die "--weights must be auto or none" unless $weights eq any('auto', 'none');
         if $window.chars {
             my @bounds = $window.split(',').map({ read-number($_) });

@@ -890,7 +890,7 @@ sub catalog-file() {
 #| Report the supported Inverse Laplace protocol
 multi MAIN('inverse-laplace', Bool :$protocol-version!) {
     die "--protocol-version must be true" unless $protocol-version;
-    say 2;
+    say 3;
 }
 
 #| Analyse measured magnetization decays with fixed smoothing
@@ -905,7 +905,10 @@ multi MAIN('inverse-laplace',
     Numeric :$max-time,               #= maximum relaxation time
     Int :$bins = 96,                   #= number of logarithmic grid bins
     Bool :$baseline = False,           #= fit a constant baseline
-    Str :$penalty = 'curvature',      #= smoothing penalty: curvature or slope
+    Str :$penalty = 'curvature',      #= smoothing penalty: curvature, slope or upen (uniform penalty: per-point curvature coefficients, starting from --lambda)
+    Numeric :$upen-beta0,             #= uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with --penalty=upen)
+    Numeric :$upen-betap,             #= uniform penalty weight of the local slope (with --penalty=upen)
+    Numeric :$upen-betac,             #= uniform penalty weight of the local curvature (with --penalty=upen)
     Str :$weights = 'auto',           #= use measured uncertainties or none
     Numeric :$lambda,                 #= nonnegative smoothing coefficient
     Str :$plot-dir = '',              #= draw each solved block, as a fit draws it, into this folder
@@ -923,11 +926,12 @@ multi MAIN('inverse-laplace',
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
             $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' || $penalty ne 'curvature' ||
-            $lambda.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
+            $lambda.defined || $upen-beta0.defined || $upen-betap.defined || $upen-betac.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
             $error-bars || $reduced-chi2 || $num);
     my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
         :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$penalty, :$lambda, :$version,
+        upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
         plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
                    autox => $autox || $autoxy, autoy => $autoy || $autoxy,
                    errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num ));
