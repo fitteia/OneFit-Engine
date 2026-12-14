@@ -19,6 +19,15 @@ sub keep-row-error(Str $row --> Str) {
 	@a.join(' ')
 }
 
+# A logarithmic axis cannot show zero or negative values (an x = 0
+# measurement, say): it is scaled to the positive values, so the rest of
+# the data is still drawn. With no positive value, the plain range.
+# OFE-Go's axisDataRange is the twin.
+sub axis-data-range (@v, $axis) is export {
+	my @pos = $axis.type.defined && $axis.type.lc.starts-with('log') ?? @v.grep(* > 0) !! ();
+	@pos ?? (@pos.min, @pos.max) !! (@v.min, @v.max)
+}
+
 class Block is export {
     has $!No=0;
     has $!T;
@@ -446,16 +455,18 @@ class Block is export {
 		$!Graph.Yaxis.type("Logarithmic") if $logy;
 		$!Graph.Xaxis.scale( min => $Xmin, max => $Xmax, nt => 5 ) if all($Xmin, $Xmax)>>.defined and $!Graph.Xaxis.auto;
 		$!Graph.Yaxis.scale( :min($Ymin), :max($Ymax), :nt(5) ) if all($Ymin, $Ymax)>>.defined and $!Graph.Yaxis.auto;
-		$!Graph.Xaxis.scale( min => @x.min, max => @x.max, nt => 5 , auto => True) if $autox;
-		$!Graph.Yaxis.scale( :min(@y.min), :max(@y.max), :nt(5), auto => True) if $autoy;
+		my ($xlo, $xhi) = axis-data-range(@x, $!Graph.Xaxis);
+		my ($ylo, $yhi) = axis-data-range(@y, $!Graph.Yaxis);
+		$!Graph.Xaxis.scale( min => $xlo, max => $xhi, nt => 5 , auto => True) if $autox;
+		$!Graph.Yaxis.scale( :min($ylo), :max($yhi), :nt(5), auto => True) if $autoy;
 
 		if all(!$autox,$logx,$!Graph.Xaxis.h<min> <= 0.Num) {
-			$!Graph.Xaxis.scale( min => @x.min, max => @x.max, nt => 5 , auto => True);
-			note  "===> Attention: you have --logx with Xaxis<min> {$!Graph.Xaxis.h<min>}. Setting Xaxis<min>= { @x.min }";
+			$!Graph.Xaxis.scale( min => $xlo, max => $xhi, nt => 5 , auto => True);
+			note  "===> Attention: you have --logx with Xaxis<min> {$!Graph.Xaxis.h<min>}. Setting Xaxis<min>= { $xlo }";
 		}
 		if all(!$autoy,$logy,$!Graph.Yaxis.h<min> <= 0.Num) {
-			$!Graph.Yaxis.scale( :min(@y.min), :max(@y.max), :nt(5), auto => True);
-			note  "===> Attention: you have --logx with Yaxis<min> {$!Graph.Yaxis.h<min>}. Setting Yaxis<min>= { @y.min }";
+			$!Graph.Yaxis.scale( :min($ylo), :max($yhi), :nt(5), auto => True);
+			note  "===> Attention: you have --logx with Yaxis<min> {$!Graph.Yaxis.h<min>}. Setting Yaxis<min>= { $ylo }";
 		}
 		self
 	}

@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-14" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: 74e6c17a71a4e7ef
+.\" source: 3b4fb72b582ffbe9
 
 
 
@@ -795,6 +795,7 @@ sub MAIN (
 	Bool :$error\-bars = Bool::False, # draw error bars (with \-\-plot\-dir)
 	Bool :$reduced\-chi2 = Bool::False, # draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
 	Int :$num = 0, # points of the drawn decay curve (default: the engine's Num, else 100)
+	Str :$symbol\-size = "", # symbol size of the measured points, as a fit of data files takes it (data files only: an OFE JSON keeps its SymbSize; with \-\-plot\-dir)
 )
 
 .EE
@@ -931,6 +932,11 @@ draw error bars scaled for chi2 ~ points \- 1 (with \-\-plot\-dir)
 
 .PP
 points of the drawn decay curve (default: the engine's Num, else 100)
+
+.SS class Str :$symbol-size = ""
+
+.PP
+symbol size of the measured points, as a fit of data files takes it (data files only: an OFE JSON keeps its SymbSize; with \-\-plot\-dir)
 
 .SS sub MAIN
 

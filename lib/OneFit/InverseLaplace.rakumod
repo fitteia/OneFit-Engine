@@ -349,6 +349,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
     my num @times;
     my num @observed;
     my num @sigma;
+    my Bool $bad-sigma = False;
     for $text.lines -> $raw {
         my $line = $raw.trim;
         next if !$line.chars || $line.starts-with('#');
@@ -362,11 +363,19 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
         my $window = %settings<window>;
         next if $window.defined && ($x < $window[0] || $x > $window[1]);
         %block<pointCount>++;
-        if @fields.elems == 3 && %settings<weights> eq 'auto' {
+        # The measured uncertainties are always reported (the plots draw
+        # them, as a fit does); --weights=auto also weights the solve with
+        # them and then requires them valid. Unweighted, an unusable one
+        # only means the block has no measured error bars. (OFE-Go's
+        # readInversionBlock is the twin.)
+        if @fields.elems == 3 {
             my $error = read-number(@fields[2]);
-            return block-error(%block, 'invalid-uncertainty', 'uncertainty must be finite and positive')
-                unless $error.defined && $error > 0;
-            @sigma.push($error);
+            unless $error.defined && $error > 0 {
+                return block-error(%block, 'invalid-uncertainty', 'uncertainty must be finite and positive')
+                    if %settings<weights> eq 'auto';
+                $bad-sigma = True;
+            }
+            @sigma.push($error // NaN);
         }
         @times.push($x);
         @observed.push($y);
@@ -375,12 +384,14 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
         %block<timeMin> = @times.min;
         %block<timeMax> = @times.max;
     }
+    @sigma = () if %settings<weights> ne 'auto' && ($bad-sigma || @sigma.elems != @times.elems);
     return block-error(%block, 'invalid-uncertainty', 'uncertainties must be supplied for every selected point')
         if @sigma && @sigma.elems != @times.elems;
     return block-error(%block, 'insufficient-data', 'need at least three distinct measured times')
         if @times.unique.elems < 3;
     return %block if $list;
-    my $solved = solve-spectrum(@times, @observed, @sigma, @grid, %settings<lambda>.Num, %settings<baseline>,
+    my @weighting = %settings<weights> eq 'auto' ?? @sigma !! ();
+    my $solved = solve-spectrum(@times, @observed, @weighting, @grid, %settings<lambda>.Num, %settings<baseline>,
         %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
@@ -447,6 +458,13 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         my $dados = %engine<Dados>;
         die "JSON contains no measured Dados" unless $dados ~~ Str:D && $dados.trim.chars;
         $contents = $dados;
+    }
+    elsif (%plot<symbol-size> // '').chars {
+        %engine<SymbSize> = %plot<symbol-size>;
+    }
+    if (%plot<symbol-size> // '').chars {
+        my $v = (try +%plot<symbol-size>);
+        die "--symbol-size must be a positive number" unless $v ~~ Real && $v > 0 && $v < Inf;
     }
     # Match the OFE block marker used by OneFit::Engine::Import.
     my @sources = $contents.split(/ '#' \s* DATA \s* /);
@@ -519,10 +537,14 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             $gb.scale-axes(|%limits, :logx(%opt<logx>), :logy(%opt<logy>),
                            :autox(%opt<autox>), :autoy(%opt<autoy>),
                            :x(%b<times>.List), :y(%b<observed>.List));
-            $gb.Graph.Xaxis.scale(min => %b<times>.min, max => %b<times>.max, nt => 5, :auto)
-                if !(%engine<Xmin> // '').Str.chars && !(%engine<Xmax> // '').Str.chars && !%opt<autox> && $gb.Graph.Xaxis.auto;
-            $gb.Graph.Yaxis.scale(min => %b<observed>.min, max => %b<observed>.max, nt => 5, :auto)
-                if !(%engine<Ymin> // '').Str.chars && !(%engine<Ymax> // '').Str.chars && !%opt<autoy> && $gb.Graph.Yaxis.auto;
+            if !(%engine<Xmin> // '').Str.chars && !(%engine<Xmax> // '').Str.chars && !%opt<autox> && $gb.Graph.Xaxis.auto {
+                my ($lo, $hi) = axis-data-range(%b<times>.List, $gb.Graph.Xaxis);
+                $gb.Graph.Xaxis.scale(min => $lo, max => $hi, nt => 5, :auto);
+            }
+            if !(%engine<Ymin> // '').Str.chars && !(%engine<Ymax> // '').Str.chars && !%opt<autoy> && $gb.Graph.Yaxis.auto {
+                my ($lo, $hi) = axis-data-range(%b<observed>.List, $gb.Graph.Yaxis);
+                $gb.Graph.Yaxis.scale(min => $lo, max => $hi, nt => 5, :auto);
+            }
             $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
             $gb.No($id - 1);
             write-decay($gb, %b, @grid, %opt, $dir);
@@ -650,12 +672,15 @@ sub write-profile($gb, %b, @grid, IO::Path $dir) {
 sub time-unit(Str $explicit, Str $chunk, %engine, Int $position --> Str) {
     return 'µs' if $explicit eq 'us';
     return $explicit if $explicit.chars;
+    # The last # XAXIS line is the one the block's plot uses.
+    my $label;
     for $chunk.lines -> $line {
         my @words = $line.words;
         if @words.elems > 1 && @words[0] eq '#' && @words[1] eq 'XAXIS' {
-            return label-unit(@words.elems > 9 ?? @words[9..*].join(' ') !! '');
+            $label = @words.elems > 9 ?? @words[9..*].join(' ') !! '';
         }
     }
+    return label-unit($label) if $label.defined;
     my @names = (%engine<Xname> // '').Str.split(/ '\\'+ ',' /);
     label-unit(@names[min($position, @names.end)])
 }
