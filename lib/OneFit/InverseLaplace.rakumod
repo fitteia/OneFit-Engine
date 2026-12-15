@@ -501,7 +501,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
     }
     my $source = $path.IO.extension.lc eq "json" ?? "$path (Dados)" !! $path.Str;
     my Str $dataset-name = %engine<T>.defined ?? %engine<T>.Str !! Str;
-    validate-data-metadata($source, $contents, t => $dataset-name);
+    $contents = repair-data-metadata($source, $contents, t => $dataset-name);
     # Match the OFE block marker used by OneFit::Engine::Import.
     my @sources = $contents.split(/ '#' \s* DATA \s* /);
     if @sources.elems > 1 {

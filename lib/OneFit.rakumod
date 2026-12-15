@@ -131,7 +131,8 @@ class Engine is export {
 		else {
 			%!engine = read-sav($file);
 		}
-		validate-data-metadata("$file (Dados)", (%!engine<Dados> // "").Str, t => (%!engine<T> // "").Str);
+		%!engine<Dados> = repair-data-metadata("$file (Dados)", %!engine<Dados>.Str, t => (%!engine<T> // "").Str)
+			if %!engine<Dados>.defined;
 		%!engine<FitType> = "Global" unless %!engine<FitType>;
 		($h.Bool) ?? %!engine !! self;
     }
@@ -278,7 +279,7 @@ class Engine is export {
 		  ) {
 		if $r.Bool {
 		my $dados = ($data || (%!engine<Dados> // "")).Str;
-		validate-data-metadata("Dados", $dados, t => (%!engine<T> // "").Str);
+		$dados = repair-data-metadata("Dados", $dados, t => (%!engine<T> // "").Str);
 		my @arr = $dados.split(/'#' <ws> DATA <ws>/);
 	    	@!blocks = gather {
 			my $i=0;
