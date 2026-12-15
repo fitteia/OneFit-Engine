@@ -33,4 +33,31 @@ throws-like { validate('NODE1(t,t0,y0,h,"-y/tau",bad_index)', %ode) },
     Exception, message => /'undeclared variable "bad_index" in NODE1 solve index'/,
     'NODE1 solve indices are checked too';
 
+# TITLE lines: "text" posx posy (every one found in the fixtures and real
+# saved fits is accepted; OFE-Go's datametadata test has the same cases)
+for (
+    '# TITLE "" 0.0005 -0.5',
+    '# TITLE "run z002, 0.1 MHz" 0.0002 1',
+    '# TITLE "[C16-2-Pic][Br]/[H2O][40/60 wt%] 50\c0\CC" 5e3 300',
+    '# TITLE "\-\-NMP 10 nm in H\s2\N\-\-O" 20000 500',
+    '# TITLE "" 0.0005 -2 6',
+    '#TITLE "a)" 1 17.5',
+) -> $line {
+    lives-ok { validate-data-metadata('f.dat', "# DATA T = 1\n$line\n1 2") }, "title line: $line";
+}
+for (
+    '# TITLE Run 1, sample A',
+    '# TITLE = Run 1',
+    '# TITLE "Run 1"',
+    '# TITLE "Run 1" 0.5',
+    '# TITLE "Run 1" left top',
+    '# TITLE "say "hi"" 0.5 0.9',
+    '# TITLE',
+) -> $line {
+    throws-like { validate-data-metadata('f.dat', "# DATA T = 1\n$line\n1 2") },
+        Exception, message => /'f.dat:2: # TITLE must be "text" posx posy'/, "refused: $line";
+}
+lives-ok { validate-data-metadata('f.dat', "# XAXIS Normal 0 1 1 1 decimal 0 TITLE of x\n# TITLES here") },
+    'TITLE in another line, or a longer word, is no title line';
+
 done-testing;
