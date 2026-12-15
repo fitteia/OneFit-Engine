@@ -226,6 +226,12 @@ else {
     });
     is-deeply @bad, [], 'stack labels: at most ten, front and back, evenly spread, for 2 to 300 profiles';
     is-deeply OneFit::InverseLaplace::stack-labelled(74), (0, 8, 16, 24, 32, 41, 49, 57, 65, 73), 'stack labels: 74 profiles, as OFE-Go';
+    # the labels in Grace power format (user, 2026-12-15), as OFE-Go's TestStackText
+    for '8.2e6' => '8.2\x\#{b4}\f{}10\S6\N', '1e6' => '10\S6\N', '1.888E6' => '1.888\x\#{b4}\f{}10\S6\N',
+        '25000' => '2.5\x\#{b4}\f{}10\S4\N', '0.0002' => '2\x\#{b4}\f{}10\S-4\N', '-3e-5' => '-3\x\#{b4}\f{}10\S-5\N',
+        '9.9999999e5' => '10\S6\N', '-22' => '-22', '5000' => '5000', '0.5' => '0.5', 'p96 "a"' => "p96 'a'", '0' => '0' {
+        is OneFit::InverseLaplace::stack-text(.key), .value, "stack label {.key}";
+    }
 }
 # The stack of profiles (OFE-Go's inverse_laplace_stack_test.go is the
 # twin): ordered by a DATA value, each of area 1, back to front, filled.

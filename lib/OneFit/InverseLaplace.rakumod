@@ -909,6 +909,30 @@ sub stack-entries(@sources, Int $stack-by) {
 # The profiles labelled: at most ten, spread evenly from the front (0) to
 # the back (n-1), both always, so no two labels are closer than a ninth of
 # the stack. Whole numbers, rounded half up, as OFE-Go's stackLabelled.
+# stack-text: a profile's label as the plot writes it (user, 2026-12-15:
+# Grace power format): a number written with an exponent, or from 10^4 on,
+# or under 10^-3, as 8.2x10^6 (10^6 for a mantissa of 1); anything else as
+# it is. OFE-Go's stackText writes the same.
+our sub stack-text(Str() $label --> Str) {
+    my $s = $label.trim;
+    my $plain = $label.subst('"', "'", :g);
+    return $plain unless $s ~~ /^ <[+-]>? [ \d+ [ '.' \d* ]? | '.' \d+ ] [ <[eE]> <[+-]>? \d+ ]? $/;
+    my $v = $s.Num;
+    return $plain if $v == 0 || $v.abs == Inf;
+    my $a = $v.abs;
+    return $plain if !$s.contains(/<[eE]>/) && $a >= 1e-3 && $a < 1e4;
+    my $e = floor(log10($a)).Int;
+    my $m = sprintf('%.6g', $v / 10e0 ** $e);
+    if $m eq '10' | '-10' {
+        $e++;
+        $m = sprintf('%.6g', $v / 10e0 ** $e);
+    }
+    my $pow = "10\\S{$e}\\N";
+    return $pow if $m eq '1';
+    return "-$pow" if $m eq '-1';
+    $m ~ '\\x\\#{b4}\\f{}' ~ $pow
+}
+
 our sub stack-labelled(Int $n) {
     my $m = min($n, 10);
     (^$m).map({ (2 * $_ * ($n - 1) + ($m - 1)) div (2 * ($m - 1)) }).List
@@ -936,7 +960,8 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     # room on the right for the labels
     $x.scale(min => @grid[0], max => @grid[*-1] * shift($n - 1) * 8, nt => 5, :auto);
     my $y = copy-axis($gb.Graph.Yaxis, 'YAXIS');
-    $y.h<type label> = 'Normal', 'amplitude per decade, area 1';
+    # short (user, 2026-12-15): each profile's area is 1, as the README says
+    $y.h<type label> = 'Normal', 'amplitude (a.u.)';
     $y.auto(True);
     $y.scale(min => 0, max => ($peak + $dy * ($n - 1)) * 1.02e0, nt => 5, :auto);
     $y.h<min> = 0;
@@ -988,6 +1013,9 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     my @lines;
     for $par.split("\n") -> $line is copy {
         next if $line ~~ /^ \s* 's' \d+ ' '/;
+        # smaller axis texts than a fit plot's (user, 2026-12-15)
+        $line = $line.subst(/ <?after ' '> \S+ $/, '1.200000')
+            if $line ~~ /^ \s* [ 'xaxis' \s+ 'label' | 'xaxis' \s+ 'ticklabel' | 'yaxis' \s+ 'label' ] \s+ 'char size ' \S+ $/;
         $line = %swap{$line.words.join(' ')} // $line;
         @lines.push($line);
         @lines.push($sets) if $line.trim eq 'frame background pattern 0' | 'frame background pattern 1';
@@ -996,8 +1024,8 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     die "the plot parameters have no frame to put the sets after" unless $text.contains('    s0 type xy');
     my $labels = stack-labelled($n).map(-> $i {
         sprintf("with string\n    string on\n    string loctype world\n    string g0\n    string %.6g, %.6g\n" ~
-                "    string color 1\n    string rot 0\n    string font 4\n    string just 0\n    string char size 0.700000\n    string def \"%s\"\n",
-                @grid[*-1] * shift($i) * 1.3e0, $dy * $i, @entries[$i]<label>.subst('"', "'", :g))
+                "    string color 1\n    string rot 0\n    string font 4\n    string just 0\n    string char size 0.600000\n    string def \"%s\"\n",
+                @grid[*-1] * shift($i) * 1.3e0, $dy * $i, stack-text(@entries[$i]<label>))
     }).join;
     $text = $text.subst(/\n+ $/, '') ~ "\n" ~ $labels;
     my $data = (reverse ^$n).map(-> $i {
