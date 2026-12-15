@@ -244,6 +244,38 @@ else {
     ok !$sc.defined && $note eq q{not drawn: block 1's times are in "s", block 2's in "furlong"}, 'stack units: one not known';
     ($u, $sc, $note) = units('ms', 'ms');
     ok $sc.List eqv (1e0, 1e0) && $note eq '', 'stack units: the same';
+    # Grace markup: \xm\f{}s is µs (Codex audit 2026-12-15)
+    ($u, $sc, $note) = units(Q[\xm\f{}s], 'ms');
+    ok abs($sc[1] - 1000) < 1e-9 && $note eq 'times in ms converted to µs', 'stack units: µs in Grace markup and ms';
+    ($u, $sc, $note) = units('µs', Q[\xm\f{}s]);
+    ok $sc.List eqv (1e0, 1e0) && $note eq '', 'stack units: µs written two ways';
+    # while a plot is drawn the earlier files stay (Codex audit 2026-12-15:
+    # SIGTERM while drawing left the .agr only in a hidden backup); after,
+    # each name is the new file, a link replaced (not written through), a
+    # name not drawn again gone, no hidden folder left (OFE-Go's
+    # TestDrawFilesKeepsEarlierWhileDrawing)
+    {
+        my $d = $*TMPDIR.add("ofe-draw-files-$*PID");
+        LEAVE { try run 'rm', '-rf', $d.Str }
+        $d.mkdir;
+        my $target = $*TMPDIR.add("ofe-draw-files-target-$*PID");
+        LEAVE { $target.unlink }
+        $target.spurt('target');
+        $d.add('a.agr').spurt('old a');
+        $d.add('a.eps').spurt('old eps');
+        $target.symlink($d.add('a.pdf'));
+        my @names = <a.agr a.eps a.pdf>;
+        my $kept;
+        OneFit::InverseLaplace::draw-files($d, @names, -> $tmp {
+            $kept = $d.add('a.agr').slurp eq 'old a' && $d.add('a.eps').slurp eq 'old eps';
+            $tmp.add('a.agr').spurt('new a');
+            $tmp.add('a.pdf').spurt('new pdf');
+        });
+        ok $kept && $d.add('a.agr').slurp eq 'new a' && $d.add('a.pdf').slurp eq 'new pdf' && !$d.add('a.pdf').l &&
+           $target.slurp eq 'target' && !$d.add('a.eps').e, 'draw-files: earlier files kept while drawing, then replaced';
+        my $failed = !try { OneFit::InverseLaplace::draw-files($d, @names, -> $tmp { $tmp.add('a.agr').spurt('half'); die 'plot-go: exit 42' }); True };
+        ok $failed && $d.add('a.agr').slurp eq 'new a' && $d.dir.elems == 2, 'draw-files: a failed drawing changes nothing, leaves nothing';
+    }
 }
 # The stack of profiles (OFE-Go's inverse_laplace_stack_test.go is the
 # twin): ordered by a DATA value, each of area 1, back to front, filled.

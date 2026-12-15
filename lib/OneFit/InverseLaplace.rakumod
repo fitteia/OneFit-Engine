@@ -568,48 +568,37 @@ sub input-among-files(@inputs, $dir, @names) {
     }
 }
 
-# set-aside-files moves a plot's files aside before it is drawn again: a
-# name that is a symbolic or hard link to another file is moved itself
-# (only the link), so drawing creates a new file and never changes the file
-# it pointed to. Every name is checked first: if one is a directory or
-# anything else that is not a file or a link, nothing is moved and the plot
-# is not drawn (its earlier files stay). It returns done: done(True)
-# removes the moved files; done(False) - the drawing failed - removes what
-# was written in their place and puts them back, so a failed redraw keeps
-# the earlier plot (Codex audit 2026-12-15). OFE-Go's setAsideFiles.
-sub set-aside-files(IO::Path $dir, @names --> Callable) {
+# draw-files draws a plot's files (@names, in $dir) again: &draw writes
+# them into a new hidden folder in $dir, and only when it succeeds are they
+# renamed into place, each replacing the earlier file of its name; a name it
+# did not write this time is removed (an earlier drawing's). A failed,
+# stopped or killed drawing (Codex audits 2026-12-15: plot-go failing after
+# the version check, or SIGTERM while drawing) leaves the earlier files
+# untouched - at most the hidden folder stays, when the process was killed.
+# A name that is a symbolic or hard link to another file is replaced itself
+# (the rename replaces the link), so drawing never changes the file it
+# pointed to. Every name is checked first: if one is a directory or
+# anything else that is not a file or a link, nothing is drawn. OFE-Go's
+# drawFiles is the twin.
+our sub draw-files(IO::Path $dir, @names, &draw) {
     for @names -> $name {
         my $f = $dir.add($name);
         next if $f.l || !$f.e;
         die "cannot replace $name: it is a directory" if $f.d;
         die "cannot replace $name: it is not a file" unless $f.f;
     }
-    my %aside;
-    my &restore = {
-        for @names -> $name {
-            next unless %aside{$name}:exists;
-            $dir.add($name).unlink;
-            %aside{$name}.rename($dir.add($name));
-        }
-    };
+    my $tmp;
+    repeat { $tmp = $dir.add(".drawing-$*PID-{ (^1e9).pick }") } while $tmp.e;
+    $tmp.mkdir;
+    LEAVE { if $tmp.d { .unlink for $tmp.dir; $tmp.rmdir } }
+    draw($tmp);
     for @names -> $name {
-        my $f = $dir.add($name);
-        next unless $f.l || $f.e;
-        my $tmp = $dir.add(".$name.prev-$*PID");
-        unless try { $f.rename($tmp); True } {
-            restore();
-            die "cannot replace $name";
+        my ($from, $to) = $tmp.add($name), $dir.add($name);
+        if $from.l || $from.e {
+            $from.rename($to) or die "cannot replace $name";
         }
-        %aside{$name} = $tmp;
-    }
-    -> Bool $ok {
-        if $ok {
-            .unlink for %aside.values;
-        } else {
-            for @names -> $name {
-                $dir.add($name).unlink unless %aside{$name}:exists;   # written by the failed drawing
-            }
-            restore();
+        elsif $to.l || $to.e {
+            $to.unlink or die "cannot replace $name";
         }
     }
 }
@@ -654,13 +643,11 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             }
             $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
             $gb.No($id - 1);
-            # a failed drawing puts the earlier plots back
-            my &done = set-aside-files($dir, plot-files($id));
-            my $drawn = False;
-            LEAVE { done($drawn) if &done.defined }
-            write-decay($gb, %b, @grid, %opt, $dir);
-            write-profile($gb, %b, @grid, $dir);
-            $drawn = True;
+            # a failed or stopped drawing keeps the earlier plots
+            draw-files($dir, plot-files($id), -> $tmp {
+                write-decay($gb, %b, @grid, %opt, $tmp);
+                write-profile($gb, %b, @grid, $tmp);
+            });
             CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
         }
     }
@@ -941,20 +928,28 @@ my %STACK-UNIT-SECONDS = 's' => 1e0, 'sec' => 1e0, 'ms' => 1e-3, 'µs' => 1e-6, 
 # block's factor into it (a block without a unit is taken as in it) and a
 # note; no factors when two given units differ and one is not known. OFE-Go's
 # stackScales.
+# stack-unit-text: a unit as read - \xm (the Symbol font's µ) is µ, other
+# Grace markup dropped (Codex audit 2026-12-15: \xm\f{}s was not taken as
+# µs). OFE-Go's stackUnitText.
+our sub stack-unit-text(Str $unit --> Str) {
+    $unit.subst("\\xm", 'µ', :g).subst(/ \x5C 'f{' <-[}]>* '}' | \x5C 'f' <[0..9A..Za..z]> | \x5C <[0..9NsSx+-]> /, '', :g).trim
+}
+
 our sub stack-scales(@kept) {
     my $giver = @kept.first({ (.<unit> // '').chars }) // @kept[0];
     my $unit = $giver<unit> // '';
     my (@scales, @other);
     for @kept -> %s {
         my $u = %s<unit> // '';
-        if $u eq $unit || !$u.chars { @scales.push(1e0); next }
-        my ($from, $to) = %STACK-UNIT-SECONDS{$u}, %STACK-UNIT-SECONDS{$unit};
-        return ($unit, Nil, "not drawn: block $giver<id>'s times are in \"$unit\", block %s<id>'s in \"$u\"")
+        my ($ut, $unitt) = stack-unit-text($u), stack-unit-text($unit);
+        if !$u.chars || $ut eq $unitt { @scales.push(1e0); next }
+        my ($from, $to) = %STACK-UNIT-SECONDS{$ut}, %STACK-UNIT-SECONDS{$unitt};
+        return ($unit, Nil, "not drawn: block $giver<id>'s times are in \"$unitt\", block %s<id>'s in \"$ut\"")
             unless $from.defined && $to.defined;
         @scales.push($from / $to);
-        @other.push($u) unless $u eq any(@other);
+        @other.push($ut) unless $ut eq any(@other);
     }
-    ($unit, @scales.List, @other ?? "times in { @other.join(', ') } converted to $unit" !! '')
+    ($unit, @scales.List, @other ?? "times in { @other.join(', ') } converted to { stack-unit-text($unit) }" !! '')
 }
 
 # The profiles labelled: at most ten, spread evenly from the front (0) to
@@ -1000,10 +995,13 @@ sub write-stack(IO::Path $dir, @grid, @entries, Bool $perspective) {
     # the times each profile spans, in the stack's unit
     my $lo = @entries.map({ @grid[0] * .<scale> }).min;
     my $hi = @entries.map({ @grid[*-1] * .<scale> }).max;
-    # a failed drawing puts the earlier stack back
-    my &done = set-aside-files($dir, stack-files());
-    my $drawn = False;
-    LEAVE { done($drawn) if &done.defined }
+    # a failed or stopped drawing keeps the earlier stack
+    draw-files($dir, stack-files(), -> $tmp { draw-stack($tmp, @grid, @entries, $perspective, $unit, $lo, $hi) });
+}
+
+# write-stack's drawing, into $dir.
+sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $hi) {
+    my $n = @entries.elems;
     my $peak = @entries.map({ .<density>.max }).max;
     die "the profiles are all zero" unless $peak > 0;
     my $dy = $peak * min(1e0, 2.5e0 / ($n - 1));
@@ -1095,7 +1093,6 @@ sub write-stack(IO::Path $dir, @grid, @entries, Bool $perspective) {
     $dir.add("{STACK}.agr-par").spurt($text);
     $dir.add(STACK).spurt($data);
     plot-go-args($dir, STACK, ('-settype', 'xy', STACK, '-param', "{STACK}.agr-par"));
-    $drawn = True;
 }
 
 # One stack from saved solve results (the JSON a solve writes, one per input
