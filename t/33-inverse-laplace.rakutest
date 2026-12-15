@@ -327,11 +327,11 @@ else {
     $in.spurt: "# DATA f T = 1e6 1\n# TAG = up\n" ~ (^40).map({ my $x = 1e-4 * 10 ** (5 * $_ / 39); "$x { 2 * (1 - exp(-$x / 0.01)) }\n" }).join;
     my @plot = $probe.exitcode == 0 ?? ("--plot-dir={$dir.add('plots')}",) !! ();
     my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
-        '--recovery', |@plot, ~$in, :out, :err;
+        '--recovery=on', |@plot, ~$in, :out, :err;
     my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
-    ok %r<settings><recovery> && %r<settings><baseline>, 'recovery: with a baseline';
+    ok %r<settings><recovery> eq 'on' && %r<settings><baseline>, 'recovery: with a baseline';
     my %b = %r<blocks>[0];
-    ok %b<status> eq 'ok' && abs(%b<baseline> - 2) < 0.01, 'recovery: the baseline is the plateau';
+    ok %b<status> eq 'ok' && %b<recovery> && abs(%b<baseline> - 2) < 0.01, 'recovery: the baseline is the plateau';
     is %b<dataName>, 'f T', 'the DATA values\' name';
     my $peak = (^%b<amplitude>.elems).List.max({ %b<amplitude>[$_] });
     ok abs(log10(%r<grid>[$peak] / 0.01)) <= 0.1, 'recovery: the profile peaks at the recovery time';
@@ -343,8 +343,34 @@ else {
     }
     else { skip 'plot-go not on PATH', 1 }
     $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
-        '--recovery', '--baseline=false', ~$in, :out, :err;
+        '--recovery=on', '--baseline=false', ~$in, :out, :err;
     $p.out.slurp(:close);
     ok $p.exitcode != 0 && $p.err.slurp(:close).contains('--recovery'), 'recovery: --baseline=false refused';
+}
+
+# --recovery=auto solves each block both ways and keeps the better: a file
+# mixing decays and recoveries gets each right (OFE-Go's
+# TestInverseLaplaceRecoveryAuto).
+{
+    my $in = $*TMPDIR.add("ofe-inverse-laplace-mixed-$*PID.dat");
+    LEAVE { try $in.unlink }
+    $in.spurt: (False, True, False).kv.map(-> $k, $rising {
+        "# DATA dum = {$k + 1} 1\n# TAG = b{$k + 1}\n" ~ (^40).map({
+            my $x = 1e-4 * 10 ** (5 * $_ / 39);
+            "$x { $rising ?? 2.5 - 2 * exp(-$x / 0.01) !! 0.5 + 2 * exp(-$x / 0.01) }\n" }).join
+    }).join;
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        '--baseline', '--recovery=auto', ~$in, :out, :err;
+    my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
+    for (False, True, False).kv -> $k, $want {
+        my %b = %r<blocks>[$k];
+        my $peak = (^%b<amplitude>.elems).List.max({ %b<amplitude>[$_] });
+        ok ?%b<recovery> == $want && abs(%b<baseline> - ($want ?? 2.5 !! 0.5)) <= 0.02 && abs(log10(%r<grid>[$peak] / 0.01)) <= 0.1,
+            "recovery auto: block {$k + 1} {$want ?? 'rising' !! 'decaying'}";
+    }
+    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        '--recovery=yes', ~$in, :out, :err;
+    $p.out.slurp(:close); $p.err.slurp(:close);
+    isnt $p.exitcode, 0, 'recovery: off, on or auto only';
 }
 done-testing;

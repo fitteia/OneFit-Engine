@@ -166,11 +166,14 @@ sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $p
 }
 
 sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache, :%upen) {
-    my $design = %cache<design>;
+    # one design with a baseline, one without: --recovery=auto solves a
+    # block both ways
+    my $key = $baseline ?? 'design-baseline' !! 'design';
+    my $design = %cache{$key};
     unless $design.defined && $design.times eqv @times.Array && $design.sigma eqv @sigma.Array {
         $design = make-design(@times, @sigma, @grid, $lambda, $baseline, $penalty);
         return Nil unless $design.defined;
-        %cache<design> = $design;
+        %cache{$key} = $design;
     }
     my @weights := $design.weights;
     my @kernel := $design.kernel;
@@ -393,17 +396,33 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
         if @times.unique.elems < 3;
     return %block if $list;
     my @weighting = %settings<weights> eq 'auto' ?? @sigma !! ();
-    # A recovery: -M decays to -baseline. Solved as a decay, turned back below.
-    my @signal = %settings<recovery> ?? @observed.map({ -$_ }) !! @observed;
-    my $solved = solve-spectrum(@times, @signal, @weighting, @grid, %settings<lambda>.Num, %settings<baseline>,
-        %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
+    # A recovery: -M decays to -baseline. Solved as a decay with a
+    # baseline, then given back in the measured sign. auto: each block both
+    # ways, the rising fit kept only when strictly better (OFE-Go's
+    # solveInversion).
+    my sub solve(Bool $rising) {
+        my $solved = solve-spectrum(@times, $rising ?? @observed.map({ -$_ }).Array !! @observed, @weighting, @grid,
+            %settings<lambda>.Num, $rising || %settings<baseline>,
+            %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
+        if $solved.defined && $rising {
+            $solved<baseline> = -$solved<baseline>;
+            $solved<reconstructed> = $solved<reconstructed>.map({ -$_ }).Array;
+            $solved<residuals> = $solved<residuals>.map({ -$_ }).Array;
+        }
+        $solved
+    }
+    my $mode = %settings<recovery>;
+    my $solved = $mode eq 'on' ?? Nil !! solve(False);
+    my $rising = False;
+    if $mode eq 'on' || $mode eq 'auto' {
+        my $up = solve(True);
+        if $mode eq 'on' || ($up.defined && (!$solved.defined || $up<weightedResidualSS> < $solved<weightedResidualSS>)) {
+            ($solved, $rising) = ($up, True);
+        }
+    }
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
-    if %settings<recovery> {
-        $solved<baseline> = -$solved<baseline>;
-        $solved<reconstructed> = $solved<reconstructed>.map({ -$_ }).Array;
-        $solved<residuals> = $solved<residuals>.map({ -$_ }).Array;
-    }
+    %block<recovery> = True if $rising;
     %block{.key} = .value for $solved.pairs;
     %block<times> = @times.Array;
     %block<observed> = @observed.Array;
@@ -412,13 +431,16 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
 }
 
 sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
-                   Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!, Bool:D :$recovery = False,
+                   Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!, Str:D :$recovery = 'off',
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
                    Str:D :$window!, Str:D :$version!, :%plot, :%upen-betas) is export {
     die "give one input file; --time-unit, when given, is s, ms or us"
         unless $path.chars && $time-unit eq any('', 's', 'ms', 'us');
     # a rising signal levels off at its baseline: there is always one
-    my %settings = :$bins, baseline => $baseline || $recovery, :$recovery, :$weights, :$penalty, window => Nil;
+    die "--recovery must be off, on or auto" unless $recovery eq any('off', 'on', 'auto');
+    # on: a rising signal levels off at its baseline, there is always one;
+    # auto: a rising block gets one of its own
+    my %settings = :$bins, baseline => $baseline || $recovery eq 'on', :$recovery, :$weights, :$penalty, window => Nil;
     my %reply = schemaVersion => 1, operation => 'list';
     %reply<timeUnit> = $time-unit if $time-unit.chars;
     my @grid;
@@ -506,7 +528,6 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         my @drawn = (^@results).grep({ @results[$_]<status> eq 'ok' })
                                .map({ %( block => @results[$_], chunk => @chunks[$_], position => $_ ) });
         input-among-plot-files($path, %plot<dir>, @drawn);
-        %plot<recovery> = $recovery;
         %reply<plotWarnings> = write-plots(%engine, @grid, @results.elems, @drawn, %plot).Array;
     }
     say to-json(%reply);
@@ -644,9 +665,9 @@ sub plot-errors(%b, Bool $reduced) {
 }
 
 # The reconstructed decay at time t; a recovery is its baseline less the decays.
-sub model(%b, @grid, $t, Bool $recovery) {
+sub model(%b, @grid, $t) {
     my $decays = [+] (^@grid).map({ %b<amplitude>[$_] * exp(-$t / @grid[$_]) });
-    $recovery ?? %b<baseline> - $decays !! %b<baseline> + $decays
+    %b<recovery> ?? %b<baseline> - $decays !! %b<baseline> + $decays
 }
 
 # The decay curve spans the X axis as a fit's own curve does: num points,
@@ -714,7 +735,7 @@ sub write-decay($gb, %b, @grid, %opt, IO::Path $dir) {
     $gb.Graph.gph = $base;
     $dir.add($base).spurt: "#Curvas teoricas para data$id.dat (inverse Laplace)\n" ~
         curve-times($gb.Graph.Xaxis, %b<times>.List, %opt<num>.Int)
-            .map({ my $y = model(%b, @grid, $_, ?%opt<recovery>); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
+            .map({ my $y = model(%b, @grid, $_); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
     $gb.write-agr(:path(~$dir));
     my @errs = plot-errors(%b, ?%opt<reduced-chi2>);
     $dir.add("fit-residues-$id.res").spurt: "# Data and Theoretical values: exp_x exp_y theo_y diff\n" ~

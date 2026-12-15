@@ -919,7 +919,7 @@ multi MAIN('inverse-laplace',
     Numeric :$max-time,               #= maximum relaxation time
     Int :$bins = 96,                   #= number of logarithmic grid bins
     Bool :$baseline,                   #= fit a constant baseline
-    Bool :$recovery = False,           #= the signal rises to a plateau (a recovery, M = baseline - sum of decays): fits it with --baseline
+    Str :$recovery = 'off',           #= off: the signal decays; on: it rises to a plateau (a recovery, M = baseline - sum of decays, always with a baseline); auto: each block both ways, the smaller weighted residual sum of squares kept
     Str :$penalty = 'curvature',      #= smoothing penalty: curvature, slope or upen (uniform penalty: per-point curvature coefficients, starting from --lambda)
     Numeric :$upen-beta0,             #= uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with --penalty=upen)
     Numeric :$upen-betap,             #= uniform penalty weight of the local slope (with --penalty=upen)
@@ -943,11 +943,11 @@ multi MAIN('inverse-laplace',
     die "JSON is the supported output format" unless $json;
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
-            $max-time.defined || $bins != 96 || $baseline.defined || $recovery || $weights ne 'auto' || $penalty ne 'curvature' ||
+            $max-time.defined || $bins != 96 || $baseline.defined || $recovery ne 'off' || $weights ne 'auto' || $penalty ne 'curvature' ||
             $lambda.defined || $upen-beta0.defined || $upen-betap.defined || $upen-betac.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
             $error-bars || $reduced-chi2 || $num || $symbol-size.chars || $stack-by.defined || $stack-perspective);
     die "--stack-by must be 0 (block order) or a DATA value's position, 1 or more" if ($stack-by // 1) < 0;
-    die "--recovery fits a baseline: leave out --baseline=false" if $recovery && $baseline.defined && !$baseline;
+    die "--recovery=on fits a baseline: leave out --baseline=false" if $recovery eq 'on' && $baseline.defined && !$baseline;
     unless $list-blocks || $plot-dir.chars {
         my %drawing = :$logx, :$logy, :$logxy, :$autox, :$autoy, :$autoxy, error-bars => $error-bars,
             reduced-chi2 => $reduced-chi2, :$num, symbol-size => $symbol-size.chars,
@@ -2486,7 +2486,6 @@ sub jobs-without-parallel-fits() {
 sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str :$fit-if, Str :$plot-if) {
     my %e = OneFit::Engine::Grammars::Function.parse-me($function);
     %e<FitType T Num> = <Individual dum 100>;
-    %e<SelectedDataSet> = @data-files[0].subst(".dat","");
     for (1 .. @data-files.elems) {
 	my @lines="$path/{@data-files[$_-1]}".IO.lines;
 	my $label = "dum";
@@ -2499,8 +2498,14 @@ sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str 
 	    %e<T> = $label;
 	    shift @lines;
 	}
-	if @lines.grep(/TAG/) {
-	    shift @lines;
+	# The block's own "# TAG = NAME" names it; without one, its file does
+	# (a block of a multi-block file comes as FILE-blockNNN.dat). OFE-Go's
+	# parse_function (rust/grammar) is the twin.
+	my $tag = @data-files[$_-1].subst(".dat","");
+	with @lines.first(/^ \s* '#' \s* 'TAG' \s* '='/, :k) -> $i {
+	    my $own = @lines[$i].split('=', 2)[1].trim;
+	    $tag = $own if $own.chars;
+	    @lines.splice($i, 1);
 	}
 	if $data-labels.defined {
 	    my $dum-parse = OneFit::Engine::Grammars::Label.parse($data-labels);
@@ -2509,7 +2514,7 @@ sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str 
 	    if $dum-parse<values> > 0 { $dum = $dum-parse<values>[$_-1].Str.join(' ') }
 	}
 	%e<Dados> ~= "\n# DATA $label = $dum\n";
-	%e<Dados> ~= "# TAG = { @data-files[$_-1].subst(".dat","") }\n";
+	%e<Dados> ~= "# TAG = $tag\n";
 	if $plain {
 	    for ('fit', $fit-if), ('plot', $plot-if) -> ($keyword, $value) {
 		next unless $value;
@@ -2518,8 +2523,9 @@ sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str 
 	    }
 	}
 	%e<Dados> ~= @lines.join("\n") ~ "\n\n";
-	%e<Tags>.push: @data-files[$_-1].subst(".dat","");
+	%e<Tags>.push: $tag;
     }
+    %e<SelectedDataSet> = %e<Tags>[0] // '';
     return %e;
 }
 

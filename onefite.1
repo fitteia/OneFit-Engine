@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-15" "OneFit-Engine 1.1.10" "OneFit-Engine Manual"
-.\" source: e4dfd6f09e6bef90
+.\" source: 44bc3d4907f8b4c3
 
 
 
@@ -829,7 +829,7 @@ sub MAIN (
 	Numeric :$max\-time, # maximum relaxation time
 	Int :$bins = 96, # number of logarithmic grid bins
 	Bool :$baseline, # fit a constant baseline
-	Bool :$recovery = Bool::False, # the signal rises to a plateau (a recovery, M = baseline \- sum of decays): fits it with \-\-baseline
+	Str :$recovery = "off", # off: the signal decays; on: it rises to a plateau (a recovery, M = baseline \- sum of decays, always with a baseline); auto: each block both ways, the smaller weighted residual sum of squares kept
 	Str :$penalty = "curvature", # smoothing penalty: curvature, slope or upen (uniform penalty: per\-point curvature coefficients, starting from \-\-lambda)
 	Numeric :$upen\-beta0, # uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with \-\-penalty=upen)
 	Numeric :$upen\-betap, # uniform penalty weight of the local slope (with \-\-penalty=upen)
@@ -906,10 +906,10 @@ number of logarithmic grid bins
 .PP
 fit a constant baseline
 
-.SS class Bool :$recovery = Bool::False
+.SS class Str :$recovery = "off"
 
 .PP
-the signal rises to a plateau (a recovery, M = baseline \- sum of decays): fits it with \-\-baseline
+off: the signal decays; on: it rises to a plateau (a recovery, M = baseline \- sum of decays, always with a baseline); auto: each block both ways, the smaller weighted residual sum of squares kept
 
 .SS class Str :$penalty = "curvature"
 
