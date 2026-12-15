@@ -347,6 +347,7 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
     }
     my %block = :$id, :$tag, status => 'ok', pointCount => 0;
     with data-values($text) { %block<data> = $_ if .elems }
+    with data-name($text) { %block<dataName> = $_ if .chars }
     my num @times;
     my num @observed;
     my num @sigma;
@@ -392,10 +393,17 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
         if @times.unique.elems < 3;
     return %block if $list;
     my @weighting = %settings<weights> eq 'auto' ?? @sigma !! ();
-    my $solved = solve-spectrum(@times, @observed, @weighting, @grid, %settings<lambda>.Num, %settings<baseline>,
+    # A recovery: -M decays to -baseline. Solved as a decay, turned back below.
+    my @signal = %settings<recovery> ?? @observed.map({ -$_ }) !! @observed;
+    my $solved = solve-spectrum(@times, @signal, @weighting, @grid, %settings<lambda>.Num, %settings<baseline>,
         %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
     return block-error(%block, 'solver-did-not-converge', 'nonnegative least squares did not converge')
         unless $solved.defined;
+    if %settings<recovery> {
+        $solved<baseline> = -$solved<baseline>;
+        $solved<reconstructed> = $solved<reconstructed>.map({ -$_ }).Array;
+        $solved<residuals> = $solved<residuals>.map({ -$_ }).Array;
+    }
     %block{.key} = .value for $solved.pairs;
     %block<times> = @times.Array;
     %block<observed> = @observed.Array;
@@ -404,12 +412,13 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
 }
 
 sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
-                   Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!,
+                   Str:D :$blocks!, Str:D :$weights!, Str:D :$penalty!, Bool:D :$baseline!, Bool:D :$recovery = False,
                    :$min-time, :$max-time, :$lambda, Int:D :$bins!,
                    Str:D :$window!, Str:D :$version!, :%plot, :%upen-betas) is export {
     die "give one input file; --time-unit, when given, is s, ms or us"
         unless $path.chars && $time-unit eq any('', 's', 'ms', 'us');
-    my %settings = :$bins, :$baseline, :$weights, :$penalty, window => Nil;
+    # a rising signal levels off at its baseline: there is always one
+    my %settings = :$bins, baseline => $baseline || $recovery, :$recovery, :$weights, :$penalty, window => Nil;
     my %reply = schemaVersion => 1, operation => 'list';
     %reply<timeUnit> = $time-unit if $time-unit.chars;
     my @grid;
@@ -497,6 +506,7 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         my @drawn = (^@results).grep({ @results[$_]<status> eq 'ok' })
                                .map({ %( block => @results[$_], chunk => @chunks[$_], position => $_ ) });
         input-among-plot-files($path, %plot<dir>, @drawn);
+        %plot<recovery> = $recovery;
         %reply<plotWarnings> = write-plots(%engine, @grid, @results.elems, @drawn, %plot).Array;
     }
     say to-json(%reply);
@@ -633,8 +643,10 @@ sub plot-errors(%b, Bool $reduced) {
     @sigma.map(* * $scale).List
 }
 
-sub model(%b, @grid, $t) {
-    %b<baseline> + [+] (^@grid).map({ %b<amplitude>[$_] * exp(-$t / @grid[$_]) })
+# The reconstructed decay at time t; a recovery is its baseline less the decays.
+sub model(%b, @grid, $t, Bool $recovery) {
+    my $decays = [+] (^@grid).map({ %b<amplitude>[$_] * exp(-$t / @grid[$_]) });
+    $recovery ?? %b<baseline> - $decays !! %b<baseline> + $decays
 }
 
 # The decay curve spans the X axis as a fit's own curve does: num points,
@@ -702,7 +714,7 @@ sub write-decay($gb, %b, @grid, %opt, IO::Path $dir) {
     $gb.Graph.gph = $base;
     $dir.add($base).spurt: "#Curvas teoricas para data$id.dat (inverse Laplace)\n" ~
         curve-times($gb.Graph.Xaxis, %b<times>.List, %opt<num>.Int)
-            .map({ my $y = model(%b, @grid, $_); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
+            .map({ my $y = model(%b, @grid, $_, ?%opt<recovery>); $y.isNaN || $y.abs == Inf ?? Empty !! sprintf("%.10g %e\n", $_, $y) }).join;
     $gb.write-agr(:path(~$dir));
     my @errs = plot-errors(%b, ?%opt<reduced-chi2>);
     $dir.add("fit-residues-$id.res").spurt: "# Data and Theoretical values: exp_x exp_y theo_y diff\n" ~
@@ -800,6 +812,20 @@ sub stack-files() { STACK, "{STACK}.agr", "{STACK}.eps", "{STACK}.pdf", "{STACK}
 
 # The values of a block's "# DATA" line: its words after "=" (up to a
 # second "=", as the block reader takes them).
+# The name of a block's DATA values, the words before the "=" on its
+# # DATA line ("dum" in "# DATA dum = 1e6 1"): a fit's results table heads
+# them dum_1, dum_2. "" when the line names none (OFE-Go's dataName).
+sub data-name(Str $chunk) {
+    for $chunk.lines -> $line {
+        my @w = $line.words;
+        if @w.elems > 1 && @w[0] eq '#' && @w[1] eq 'DATA' {
+            return '' unless $line.contains('=');
+            return $line.split('=', 2)[0].words.skip(2).join(' ');
+        }
+    }
+    ''
+}
+
 sub data-values(Str $chunk) {
     for $chunk.lines -> $line {
         my @w = $line.words;

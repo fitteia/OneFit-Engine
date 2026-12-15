@@ -891,7 +891,7 @@ sub catalog-file() {
 #| Report the supported Inverse Laplace protocol
 multi MAIN('inverse-laplace', Bool :$protocol-version!) {
     die "--protocol-version must be true" unless $protocol-version;
-    say 4;
+    say 5;
 }
 
 #| Draw one stack of relaxation-time profiles from saved solve results
@@ -918,7 +918,8 @@ multi MAIN('inverse-laplace',
     Numeric :$min-time,               #= minimum relaxation time
     Numeric :$max-time,               #= maximum relaxation time
     Int :$bins = 96,                   #= number of logarithmic grid bins
-    Bool :$baseline = False,           #= fit a constant baseline
+    Bool :$baseline,                   #= fit a constant baseline
+    Bool :$recovery = False,           #= the signal rises to a plateau (a recovery, M = baseline - sum of decays): fits it with --baseline
     Str :$penalty = 'curvature',      #= smoothing penalty: curvature, slope or upen (uniform penalty: per-point curvature coefficients, starting from --lambda)
     Numeric :$upen-beta0,             #= uniform penalty compliance floor, for a signal scaled to a largest magnitude of 1 (with --penalty=upen)
     Numeric :$upen-betap,             #= uniform penalty weight of the local slope (with --penalty=upen)
@@ -942,10 +943,11 @@ multi MAIN('inverse-laplace',
     die "JSON is the supported output format" unless $json;
     die "only --time-unit and --json are used with --list-blocks"
         if $list-blocks && ($blocks.chars || $window.chars || $min-time.defined ||
-            $max-time.defined || $bins != 96 || $baseline || $weights ne 'auto' || $penalty ne 'curvature' ||
+            $max-time.defined || $bins != 96 || $baseline.defined || $recovery || $weights ne 'auto' || $penalty ne 'curvature' ||
             $lambda.defined || $upen-beta0.defined || $upen-betap.defined || $upen-betac.defined || $plot-dir.chars || $logx || $logy || $logxy || $autox || $autoy || $autoxy ||
             $error-bars || $reduced-chi2 || $num || $symbol-size.chars || $stack-by.defined || $stack-perspective);
     die "--stack-by must be 0 (block order) or a DATA value's position, 1 or more" if ($stack-by // 1) < 0;
+    die "--recovery fits a baseline: leave out --baseline=false" if $recovery && $baseline.defined && !$baseline;
     unless $list-blocks || $plot-dir.chars {
         my %drawing = :$logx, :$logy, :$logxy, :$autox, :$autoy, :$autoxy, error-bars => $error-bars,
             reduced-chi2 => $reduced-chi2, :$num, symbol-size => $symbol-size.chars,
@@ -956,7 +958,7 @@ multi MAIN('inverse-laplace',
     }
     my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
-        :$min-time, :$max-time, :$bins, :$baseline, :$weights, :$penalty, :$lambda, :$version,
+        :$min-time, :$max-time, :$bins, baseline => ?$baseline, :$recovery, :$weights, :$penalty, :$lambda, :$version,
         upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
         plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
                    autox => $autox || $autoxy, autoy => $autoy || $autoxy,

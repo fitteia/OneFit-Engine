@@ -27,7 +27,7 @@ ok $block<weightedResidualSS> < 1e-5, 'reconstructs the measured decay';
 ok $block<amplitude>.all >= 0, 'all bin amplitudes are nonnegative';
 
 my $version = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--protocol-version', :out, :err;
-is $version.out.slurp(:close).trim, '4', 'protocol 4: the stack of profiles';
+is $version.out.slurp(:close).trim, '5', 'protocol 5: recovery';
 $version.err.slurp(:close);
 
 # Uniform penalty (OFE-Go's TestInverseLaplaceUpenFlags is the twin).
@@ -314,5 +314,37 @@ if $probe.exitcode == 0 {
 }
 else {
     skip 'plot-go not on PATH', 1;
+}
+
+# A rising signal (a recovery) is fitted as its baseline less the decays:
+# the profile peaks at the recovery time, the reply keeps the measured sign
+# and the drawn curve rises (OFE-Go's TestInverseLaplaceRecovery).
+{
+    my $dir = $*TMPDIR.add("ofe-inverse-laplace-recovery-$*PID");
+    $dir.mkdir;
+    LEAVE { try run 'rm', '-rf', ~$dir }
+    my $in = $dir.add('up.dat');
+    $in.spurt: "# DATA f T = 1e6 1\n# TAG = up\n" ~ (^40).map({ my $x = 1e-4 * 10 ** (5 * $_ / 39); "$x { 2 * (1 - exp(-$x / 0.01)) }\n" }).join;
+    my @plot = $probe.exitcode == 0 ?? ("--plot-dir={$dir.add('plots')}",) !! ();
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        '--recovery', |@plot, ~$in, :out, :err;
+    my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
+    ok %r<settings><recovery> && %r<settings><baseline>, 'recovery: with a baseline';
+    my %b = %r<blocks>[0];
+    ok %b<status> eq 'ok' && abs(%b<baseline> - 2) < 0.01, 'recovery: the baseline is the plateau';
+    is %b<dataName>, 'f T', 'the DATA values\' name';
+    my $peak = (^%b<amplitude>.elems).List.max({ %b<amplitude>[$_] });
+    ok abs(log10(%r<grid>[$peak] / 0.01)) <= 0.1, 'recovery: the profile peaks at the recovery time';
+    ok (^%b<observed>.elems).map({ abs(%b<reconstructed>[$_] - %b<observed>[$_]) <= 0.03 &&
+        abs(%b<residuals>[$_] - (%b<observed>[$_] - %b<reconstructed>[$_])) < 1e-12 }).all.so, 'recovery: reconstructed in the measured sign';
+    if @plot {
+        my @ys = $dir.add('plots').add('fit-curves-1').lines.grep({ !.starts-with('#' | '@') }).map({ .words }).grep(*.elems == 2).map({ .[1].Num });
+        ok @ys.elems > 1 && @ys[0] < 0.1 && @ys[*-1] > 1.9, 'recovery: the drawn curve rises';
+    }
+    else { skip 'plot-go not on PATH', 1 }
+    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        '--recovery', '--baseline=false', ~$in, :out, :err;
+    $p.out.slurp(:close);
+    ok $p.exitcode != 0 && $p.err.slurp(:close).contains('--recovery'), 'recovery: --baseline=false refused';
 }
 done-testing;
