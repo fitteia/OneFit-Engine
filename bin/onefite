@@ -2505,10 +2505,9 @@ sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str 
 	my $header = @headers[$block];
 	my $plain = !$header.defined;
 	unless $plain {
+	    # every block is written with the common name $label below,
+	    # whatever its own DATA line called its variable
 	    my $match = @lines[$header].match(&data-header);
-	    my $name = $match[0].Str;
-	    die "$file:{ $header + 1 }: # DATA variable \"$name\" does not match engine T \"$label\"; use --data-labels to set a common name"
-	        if !$labels && $name ne $label;
 	    $dum = $match[1].Str;
 	    @lines.splice($header, 1);
 	}

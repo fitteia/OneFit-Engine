@@ -3,18 +3,52 @@ use OneFit;
 use OneFit::Engine::DataMetadata;
 use OneFit::Engine::Functions;
 
-for <DATA TAG XAXIS YAXIS> -> $directive {
-    throws-like { validate-data-metadata('points.dat', "\n# $directive = bad, value") },
-        Exception, message => "points.dat:2: # $directive does not allow commas",
-        "commas in # $directive";
+# Metadata lines are repaired, never refused; OFE-Go's
+# internal/datametadata TestRepair has the same cases.
+{
+    my $block = "\n1 5\n0.5 2\n3 9\n";
+    sub one(Str $line, $want) {
+        my $err = $*ERR;
+        my $notes = '';
+        $*ERR = class { method print(*@a) { $notes ~= @a.join }; method say(*@a) { $notes ~= @a.join ~ "\n" } }.new;
+        my $got = repair-data-metadata('f.dat', "# DATA T = 1\n$line$block").split("\n")[1];
+        $*ERR = $err;
+        is $got, $want // $line, ($want ?? "repaired: " !! "left alone: ") ~ $line;
+        ok ($want.defined ?? $notes.starts-with('f.dat:2: ') !! $notes eq ''), "  its note: $notes.trim()";
+    }
+    for (
+        '# TITLE "" 0.0005 -0.5',
+        '# TITLE "run z002, 0.1 MHz" 0.0002 1',
+        '# TITLE "[C16-2-Pic][Br]/[H2O][40/60 wt%] 50\c0\CC" 5e3 300',
+        '# TITLE "" 0.0005 -2 6',
+        '#TITLE "a)" 1 17.5',
+        '# TITLES here',
+        '# XAXIS Normal 0 1 1 1 decimal 0 TITLE of x',
+        '# TAG = run1',
+        '# fit if c1>0,1',
+    ) { one($_, Str) }
+    for (
+        '# TAG = run 1, 300K' => '# TAG = run 1 300K',
+        '# DATA T = 300,1' => '# DATA T = 300 1',
+        '# DATA T,P = 300, 1' => '# DATA TP = 300 1',
+        '# DATA T, P = 300' => '# DATA TP = 300',
+        '# XAXIS Normal 0 1 1 1 decimal 0 Time (ms, log)' => '# XAXIS Normal 0 1 1 1 decimal 0 Time (ms log)',
+        '# YAXIS Normal 0 1 1 1 decimal 0 R1,' => '# YAXIS Normal 0 1 1 1 decimal 0 R1',
+        '# TITLE Run 1, sample A' => '# TITLE "Run 1, sample A" 0.5 9',
+        '# TITLE = Run 1' => '# TITLE "Run 1" 0.5 9',
+        '# TITLE "Run 1"' => '# TITLE "Run 1" 0.5 9',
+        '# TITLE "Run 1" NaN 2' => '# TITLE "Run 1" 0.5 9',
+        '# TITLE "Run 1" 0.1+2i 2' => '# TITLE "Run 1" 0.5 9',
+        '# TITLE "say "hi"" 0.5 0.9' => '# TITLE "say hi" 0.5 0.9',
+        '# TITLE' => '# TITLE "" 0.5 9',
+    ) { one(.key, .value) }
+    my $crlf = "# DATA T = 1\r\n# TAG = a\r\n1 2\r\n";
+    is repair-data-metadata('f.dat', $crlf), $crlf, 'contents with nothing to repair come back unchanged';
+    like repair-data-metadata('f.dat', "# DATA T = 1\n# TITLE a\n2 3\n# DATA T = 2\n0.1 99\n"), /'# TITLE "a" 2 3'/,
+        'the title goes inside its own block';
+    is repair-data-metadata('x.json (Dados)', "\n# DATA T = 300 1\n1 2\n# DATA dum = 2 1\n1 2\n# DATA Temp = 3\n", t => 'T'),
+        "\n# DATA T = 300 1\n1 2\n# DATA T = 2 1\n1 2\n# DATA T = 3\n", "a saved fit's DATA names take the engine T";
 }
-lives-ok {
-    validate-data-metadata('points.dat', "# DATA dum = 1 2\n# fit if c1>0,1\n# plot if c1>0,1", t => 'dum');
-}, 'condition directives can contain commas';
-throws-like {
-    validate-data-metadata('input.json (Dados)', "\n# DATA field = 1 2", t => 'dum');
-}, Exception, message => 'input.json (Dados):2: # DATA variable "field" does not match engine T "dum"',
-    'the DATA name agrees with the engine T field';
 
 my %e = T => 'dum', X => 'x', Parameters => 'a', AuxDeclar => 'double extra,special()';
 sub validate(Str:D $formula, %engine = %e) {
@@ -33,31 +67,40 @@ throws-like { validate('NODE1(t,t0,y0,h,"-y/tau",bad_index)', %ode) },
     Exception, message => /'undeclared variable "bad_index" in NODE1 solve index'/,
     'NODE1 solve indices are checked too';
 
-# TITLE lines: "text" posx posy (every one found in the fixtures and real
-# saved fits is accepted; OFE-Go's datametadata test has the same cases)
-for (
-    '# TITLE "" 0.0005 -0.5',
-    '# TITLE "run z002, 0.1 MHz" 0.0002 1',
-    '# TITLE "[C16-2-Pic][Br]/[H2O][40/60 wt%] 50\c0\CC" 5e3 300',
-    '# TITLE "\-\-NMP 10 nm in H\s2\N\-\-O" 20000 500',
-    '# TITLE "" 0.0005 -2 6',
-    '#TITLE "a)" 1 17.5',
-) -> $line {
-    lives-ok { validate-data-metadata('f.dat', "# DATA T = 1\n$line\n1 2") }, "title line: $line";
+# Names the engine's headers declare may be used in a model; prototype
+# parameter names may not (OFE-Go's TestHeaderDeclaredNames, same text).
+is header-declared-names(q:to/H/).join(' '),
+    #ifdef WITH_PERL
+    #include <perl.h>
+    #endif
+    #define YES 1
+    #define GETPAR(a,b)\
+    ({ int j; for(j=0;j<par[0];j++){ if(!strcmp(ParNames[j],(b))) (a)=j; } })
+    /* extern int commented; */
+    extern char *version_number;
+    extern int Ma,Mfit,*Ndata,*Lista,NT;
+    extern double ***VData,*_T,**AA;
+    extern option long_options[];
+    extern double (**function)(double x, double par[], double t);
+    static const int TABLE[2] = {1, 2};
+    typedef struct { char *name; int flag; } Foption;
+    double BPP(double f,double a,double tauc);
+    static int helper(void) { int local = 1; return local; }
+    H
+    'YES GETPAR version_number Ma Mfit Ndata Lista NT VData _T AA long_options TABLE Foption',
+    'header declarations';
+{
+    my $root = $*TMPDIR.add("ofe-headers-$*PID");
+    mkdir "$root/include/ext/x";
+    mkdir "$root/etc";
+    spurt "$root/include/globals.h", "extern char *version_number;\nextern int Ma,NT;\ndouble BPP(double f,double a,double tauc);\n";
+    spurt "$root/include/ext/x/x.h", "#define XCONST 2\n";
+    spurt "$root/elsewhere.h", "extern double elsewhere_var;\n";
+    spurt "$root/etc/extensions.mk", "EXTERNAL_MODEL_INCLUDES := -I$root/include/ext/x -include $root/elsewhere.h\n";
+    my $names = header-names(~$root);
+    ok $names{all <version_number Ma NT XCONST elsewhere_var>}, 'include tree and extensions.mk headers are read';
+    nok $names<tauc>, 'prototype parameter names are not declarations';
+    run 'rm', '-rf', ~$root;
 }
-for (
-    '# TITLE Run 1, sample A',
-    '# TITLE = Run 1',
-    '# TITLE "Run 1"',
-    '# TITLE "Run 1" 0.5',
-    '# TITLE "Run 1" left top',
-    '# TITLE "say "hi"" 0.5 0.9',
-    '# TITLE',
-) -> $line {
-    throws-like { validate-data-metadata('f.dat', "# DATA T = 1\n$line\n1 2") },
-        Exception, message => /'f.dat:2: # TITLE must be "text" posx posy'/, "refused: $line";
-}
-lives-ok { validate-data-metadata('f.dat', "# XAXIS Normal 0 1 1 1 decimal 0 TITLE of x\n# TITLES here") },
-    'TITLE in another line, or a longer word, is no title line';
 
 done-testing;

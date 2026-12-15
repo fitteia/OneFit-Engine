@@ -20,7 +20,69 @@ my constant BUILTINS = set <
     M_E M_LOG2E M_LOG10E M_LN2 M_LN10 M_PI M_PI_2 M_PI_4 M_1_PI M_2_PI M_2_SQRTPI M_SQRT2 M_SQRT1_2
     FP_NAN FP_INFINITE FP_ZERO FP_SUBNORMAL FP_NORMAL
     char short int long signed unsigned float double void const volatile _Bool bool true false size_t sizeof _Alignof
+    stdin stdout stderr EOF BUFSIZ FILENAME_MAX FOPEN_MAX TMP_MAX SEEK_SET SEEK_CUR SEEK_END
+    MAXFLOAT FP_ILOGB0 FP_ILOGBNAN math_errhandling MATH_ERRNO MATH_ERREXCEPT signgam
 >;
+
+# header-declared-names: the #define names and file-scope declarators of
+# one header's text (a name at brace and parenthesis depth 0 followed by
+# , ; = or [): extern char *version_number; extern int Ma,Mfit,*Ndata,NT;
+# Prototype parameter names, struct members and function bodies are left
+# out. OFE-Go's cmd/onefite/header_names.go reads the headers the same way.
+my constant HEADER-KEYWORDS = set <extern static const volatile typedef struct union enum>;
+sub header-declared-names(Str:D $header) is export {
+    my $text = $header.subst(/ \\ \r? \n /, ' ', :g).subst(/ '/*' .*? '*/' | '//' \N* /, ' ', :g);
+    my @names;
+    my $code = '';
+    for $text.lines -> $line {
+        if $line ~~ /^ \h* '#' \h* define \h+ (<[A..Z a..z _]> \w*)/ { @names.push: ~$0; next }
+        next if $line ~~ /^ \h* '#'/;
+        $code ~= "$line\n";
+    }
+    $code .= subst(/ '"' [ <-["\\\n]> | '\\' . ]* '"' | "'" [ <-['\\\n]> | '\\' . ]* "'" /, '""', :g);
+    my ($braces, $parens) = 0, 0;
+    for $code.match(/ <[{}()]> | <[A..Z a..z _]> \w* /, :g) -> $m {
+        given ~$m {
+            when '{' { $braces++ }
+            when '}' { $braces-- }
+            when '(' { $parens++ }
+            when ')' { $parens-- }
+            default {
+                next if $braces || $parens || $_ ∈ HEADER-KEYWORDS;
+                @names.push: $_ if $code.substr($m.to, 200) ~~ /^ \s* <[,;=[]>/;
+            }
+        }
+    }
+    @names
+}
+
+# header-names: the names the engine's own headers declare, which a model
+# may use without declaring them (globals.h's version_number, NT, ...):
+# <root>/include and the -I directories and -include files of
+# <root>/etc/extensions.mk - the headers the generated C is compiled with.
+my %header-names;
+sub header-names(Str $root --> Set:D) is export {
+    return set() unless $root && $root.IO.d;
+    %header-names{$root} //= do {
+        my @files;
+        sub add-dir(IO::Path $d) {
+            return unless $d.d;
+            for $d.dir -> $e { $e.d ?? add-dir($e) !! ($e.extension eq 'h' && @files.push($e)) }
+        }
+        add-dir("$root/include".IO);
+        my $mk = "$root/etc/extensions.mk".IO;
+        if $mk.f {
+            for $mk.lines.grep(/^ \h* EXTERNAL_MODEL_INCLUDES/) -> $line {
+                my @w = $line.words;
+                for @w.kv -> $i, $w {
+                    if $w.starts-with('-I') && $w.chars > 2 { add-dir($w.substr(2).IO) }
+                    elsif $w eq '-include' && @w[$i + 1] { @files.push: @w[$i + 1].IO }
+                }
+            }
+        }
+        set @files.grep(*.f).map({ |header-declared-names(.slurp(:enc<utf8-c8>)) })
+    }
+}
 
 sub check-expression(Str:D $expression, Set:D $scope, Str:D $location) {
     my @tokens = $expression.match(/<&expression-token>/, :g).grep({ .Str !~~ /^ <&comment>/ });
@@ -115,7 +177,8 @@ class Function is export {
         my @aux = (%e<AuxDeclar> // '').subst(/double|int|void|string|<ws>/, '').split(',');
         my @aux-names = @aux.map({ .match(/^ \h* '*'* \h* (<&identifier>)/)[0] // '' })>>.Str;
         my $common = BUILTINS ∪ set($t, "Matrix_$t", |(0..$data-columns).map({ "{$t}_$_" }),
-            |@aux-names, |<OFE_USER_NPARS OFE_HYBRID_NPARS OFE_HYBRID_J>);
+            |@aux-names, |<OFE_USER_NPARS OFE_HYBRID_NPARS OFE_HYBRID_J>)
+            ∪ header-names((try ::('OFE-PATH')) // Str);
         my $scope = $common ∪ set($x, |@!parameters, |<par mode par_names nnames af>);
         my $location = "model expression (sub-function {$!No - 1})";
         if $!IS-NODE1 {
