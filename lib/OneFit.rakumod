@@ -9,6 +9,7 @@ use OneFit::Engine::CodeC;
 use OneFit::Engine::Stpfiles;
 use OneFit::Engine::MinuitStatus;
 use OneFit::SAV;
+use OneFit::Engine::DataMetadata;
 
 # tchi2 is the EXACT sum of the blocks' chi2 values, each read as the exact
 # decimal its fit.out text says - scientific notation ("4.8431e-05")
@@ -130,6 +131,7 @@ class Engine is export {
 		else {
 			%!engine = read-sav($file);
 		}
+		validate-data-metadata("$file (Dados)", (%!engine<Dados> // "").Str, t => (%!engine<T> // "").Str);
 		%!engine<FitType> = "Global" unless %!engine<FitType>;
 		($h.Bool) ?? %!engine !! self;
     }
@@ -275,7 +277,9 @@ class Engine is export {
 		   Bool :$autoy = False,
 		  ) {
 		if $r.Bool {
-	    	my @arr = ($data.Bool) ??  $data.split( /'#' <ws> DATA <ws>/) !! %!engine<Dados>.split( /'#' <ws> DATA <ws>/);
+		my $dados = ($data || (%!engine<Dados> // "")).Str;
+		validate-data-metadata("Dados", $dados, t => (%!engine<T> // "").Str);
+		my @arr = $dados.split(/'#' <ws> DATA <ws>/);
 	    	@!blocks = gather {
 			my $i=0;
 			for @arr[1 ..^ @arr.elems].pairs.hyper -> $block {
@@ -362,6 +366,7 @@ class Engine is export {
 		my $function = @fstrings[$i];
 		@!Functions[$i] = Function.new.No(1+$i);
 		@!Functions[$i].decode($function,%!engine);
+        @!Functions[$i].validate-model(%!engine, @!blocks ?? @!blocks.head.T.words.elems !! 0);
 		for @!blocks {
 		    .Graph.gph = "fit-curves-{.No+1}";
 		    .Graph.Curves.push: %(label      => @!Functions[$i].label.Str.split('\,')[.No],

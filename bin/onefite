@@ -2481,37 +2481,48 @@ sub jobs-without-parallel-fits() {
 }
 
 # A plain column file (no "# DATA" line) gets its block header here:
-# "# DATA dum = N" (or --data-label's) and "# TAG"; with --fit-if/--plot-if
+# "# DATA NAME = N" and "# TAG"; with --fit-if/--plot-if
 # also the condition, as an imported "# DATA" file gets it (Import).
 sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str :$fit-if, Str :$plot-if) {
     my %e = OneFit::Engine::Grammars::Function.parse-me($function);
-    %e<FitType T Num> = <Individual dum 100>;
-    for (1 .. @data-files.elems) {
-	my @lines="$path/{@data-files[$_-1]}".IO.lines;
-	my $label = "dum";
-	my $dum=$_;
+    %e<FitType Num> = <Individual 100>;
+    my @blocks = @data-files.map({ "$path/$_".IO.lines.Array });
+    my regex data-header { ^ \h* '#' \h* DATA \h+ (<-[\s=]>+) \h* '=' (.*) $ }
+    my @headers = @blocks.map({ .first(/ <&data-header> /, :k) });
+    my $labels = $data-labels.defined ?? OneFit::Engine::Grammars::Label.parse($data-labels) !! Nil;
+    my $label = $labels ?? $labels<name>.Str !! "dum";
+    unless $labels {
+        for @headers.kv -> $i, $header {
+            $label = @blocks[$i][$header].match(&data-header)[0].Str if $header.defined;
+        }
+    }
+    %e<T> = $label;
+    for @blocks.kv -> $block, $lines {
+	my @lines = $lines.List;
+	my $file = @data-files[$block];
+	my $dum = $block + 1;
 	$dum = @lines.head if @lines.head.words.elems < 2;
-	my $plain = !@lines.grep(/DATA/);
-	if @lines.grep(/DATA/) {
-	    $label = @lines.grep(/DATA/).split("=")[0].split("DATA")[1].words[0];
-	    $dum = @lines.grep(/DATA/).split("=")[1];
-	    %e<T> = $label;
-	    shift @lines;
+	my $header = @headers[$block];
+	my $plain = !$header.defined;
+	unless $plain {
+	    my $match = @lines[$header].match(&data-header);
+	    my $name = $match[0].Str;
+	    die "$file:{ $header + 1 }: # DATA variable \"$name\" does not match engine T \"$label\"; use --data-labels to set a common name"
+	        if !$labels && $name ne $label;
+	    $dum = $match[1].Str;
+	    @lines.splice($header, 1);
 	}
 	# The block's own "# TAG = NAME" names it; without one, its file does
 	# (a block of a multi-block file comes as FILE-blockNNN.dat). OFE-Go's
 	# parse_function (rust/grammar) is the twin.
-	my $tag = @data-files[$_-1].subst(".dat","");
+	my $tag = $file.subst(".dat","");
 	with @lines.first(/^ \s* '#' \s* 'TAG' \s* '='/, :k) -> $i {
 	    my $own = @lines[$i].split('=', 2)[1].trim;
 	    $tag = $own if $own.chars;
 	    @lines.splice($i, 1);
 	}
-	if $data-labels.defined {
-	    my $dum-parse = OneFit::Engine::Grammars::Label.parse($data-labels);
-	    $label = $dum-parse<name>.Str;
-	    %e<T> = $label;
-	    if $dum-parse<values> > 0 { $dum = $dum-parse<values>[$_-1].Str.join(' ') }
+	if $labels && $labels<values> > 0 {
+	    $dum = $labels<values>[$block].Str.join(' ');
 	}
 	%e<Dados> ~= "\n# DATA $label = $dum\n";
 	%e<Dados> ~= "# TAG = $tag\n";

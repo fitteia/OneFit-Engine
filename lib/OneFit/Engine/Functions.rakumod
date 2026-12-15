@@ -2,6 +2,38 @@ unit module OneFit::Engine::Functions;
 
 use OneFit::Engine::CodeC;
 
+# C expression tokens. Numbers, string literals, and comments are consumed
+# whole so their contents cannot be mistaken for variable names.
+my regex identifier { [ '_' | <:L> ] \w* }
+my regex comment { '/*' .*? '*/' || '//' \N* }
+my regex expression-token {
+    <&comment>
+    || [ 'u8' | <[L u U]> ]? [ '"' [ '\\' . | <-["\\]> ]* '"' | "'" [ '\\' . | <-['\\]> ]* "'" ]
+    || [ <[0..9]> | '.' <[0..9]> ] [ <[e E p P]> <[+\-]> || <[a..z A..Z 0..9 _.]> ]*
+    || <&identifier>
+    || '->'
+    || \S
+}
+
+my constant BUILTINS = set <
+    pi PI pI Pi YES NO LINPAR NOLINPAR NULL NAN INFINITY HUGE_VAL HUGE_VALF HUGE_VALL
+    M_E M_LOG2E M_LOG10E M_LN2 M_LN10 M_PI M_PI_2 M_PI_4 M_1_PI M_2_PI M_2_SQRTPI M_SQRT2 M_SQRT1_2
+    FP_NAN FP_INFINITE FP_ZERO FP_SUBNORMAL FP_NORMAL
+    char short int long signed unsigned float double void const volatile _Bool bool true false size_t sizeof _Alignof
+>;
+
+sub check-expression(Str:D $expression, Set:D $scope, Str:D $location) {
+    my @tokens = $expression.match(/<&expression-token>/, :g).grep({ .Str !~~ /^ <&comment>/ });
+    for @tokens.kv -> $i, $token {
+        my $name = $token.Str;
+        next unless $name ~~ /^ <&identifier> $/;
+        next if $name ∈ $scope || ($i && @tokens[$i - 1].Str eq any('.', '->'));
+        # The installed C library can provide additional function names.
+        next if $i + 1 < @tokens.elems && @tokens[$i + 1].Str eq '(';
+        die "undeclared variable \"$name\" in $location";
+    }
+}
+
 class Function is export {
     has $!formula;
     has @!parameters=();
@@ -77,6 +109,28 @@ class Function is export {
     }
     method parameters () { @!parameters }
     method formula () { $!formula }
+    method validate-model(%e, Int:D $data-columns) {
+        my $t = %e<T>.Str;
+        my $x = %e<X>.Str;
+        my @aux = (%e<AuxDeclar> // '').subst(/double|int|void|string|<ws>/, '').split(',');
+        my @aux-names = @aux.map({ .match(/^ \h* '*'* \h* (<&identifier>)/)[0] // '' })>>.Str;
+        my $common = BUILTINS ∪ set($t, "Matrix_$t", |(0..$data-columns).map({ "{$t}_$_" }),
+            |@aux-names, |<OFE_USER_NPARS OFE_HYBRID_NPARS OFE_HYBRID_J>);
+        my $scope = $common ∪ set($x, |@!parameters, |<par mode par_names nnames af>);
+        my $location = "model expression (sub-function {$!No - 1})";
+        if $!IS-NODE1 {
+            $scope ∪= set <i oden _x_ _y_ _df_>;
+            check-expression($!dif-h.Str, $scope, 'NODE1 step size');
+            check-expression($!solve-to.Str, $scope, 'NODE1 solve index');
+            my @states = @!parameters.head(@!dif-eqs.elems + 1).map({ .subst('0', '') });
+            my $derivative-scope = $common ∪ set(|@!parameters, |@states, |<oden _x_ _y_ _df_>);
+            for @!dif-eqs -> $equation {
+                check-expression($equation, $derivative-scope, 'NODE1 derivative');
+            }
+        }
+        check-expression($!formula, $scope, $location);
+    }
+
     method No ($n) { $!No = $n; self }
     
     method write-c (:$path, :$name, :$x,:$y, :$t, :$AuxDeclar) {

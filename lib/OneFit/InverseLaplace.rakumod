@@ -2,6 +2,7 @@ unit module OneFit::InverseLaplace;
 
 use JSON::Fast;
 use OneFit::Engine::Blocks;
+use OneFit::Engine::DataMetadata;
 use OneFit::Engine::Axes;
 
 sub finite(Num:D $value --> Bool:D) {
@@ -498,6 +499,9 @@ sub inverse-laplace(Str:D $path, Str:D :$time-unit!, Bool:D :$list-blocks!,
         my $v = (try +%plot<symbol-size>);
         die "--symbol-size must be a positive number" unless $v ~~ Real && $v > 0 && $v < Inf;
     }
+    my $source = $path.IO.extension.lc eq "json" ?? "$path (Dados)" !! $path.Str;
+    my Str $dataset-name = %engine<T>.defined ?? %engine<T>.Str !! Str;
+    validate-data-metadata($source, $contents, t => $dataset-name);
     # Match the OFE block marker used by OneFit::Engine::Import.
     my @sources = $contents.split(/ '#' \s* DATA \s* /);
     if @sources.elems > 1 {

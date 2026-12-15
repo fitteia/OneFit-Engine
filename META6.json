@@ -22,6 +22,7 @@
     "OneFit::Engine::Blocks": "lib/OneFit/Engine/Blocks.rakumod",
     "OneFit::Engine::CodeC": "lib/OneFit/Engine/CodeC.rakumod",
     "OneFit::Engine::Functions": "lib/OneFit/Engine/Functions.rakumod",
+    "OneFit::Engine::DataMetadata": "lib/OneFit/Engine/DataMetadata.rakumod",
     "OneFit::Engine::Grammars": "lib/OneFit/Engine/Grammars.rakumod",
     "OneFit::Engine::Graphs": "lib/OneFit/Engine/Graphs.rakumod",
     "OneFit::Engine::Parameters": "lib/OneFit/Engine/Parameters.rakumod",

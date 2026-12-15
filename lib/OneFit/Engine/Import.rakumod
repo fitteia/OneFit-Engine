@@ -2,6 +2,7 @@ unit module OneFit::Engine::Import;
 
 use JSON::Fast;
 use OneFit::SAV;
+use OneFit::Engine::DataMetadata;
 
 class Import is export {
 	has @!Input-files;
@@ -43,12 +44,14 @@ class Import is export {
 					my %json;
 					%json = read-sav($file);
 					my $name = "ofe-tmp-json.txt";
+					validate-data-metadata("$file (Dados)", (%json<Dados> // "").Str, t => (%json<T> // "").Str);
 					$name.IO.spurt: %json<Dados>;
 					return  self.import( infiles => [$name] );
 				}
 				when 'json' { 
 					my %json = from-json( $file.IO.slurp(:close) );
 					my $name = "ofe-tmp-json.txt";
+					validate-data-metadata("$file (Dados)", (%json<Dados> // "").Str, t => (%json<T> // "").Str);
 					$name.IO.spurt: %json<Dados>;
 					return  self.import( infiles => [$name] );
 				}
@@ -93,7 +96,8 @@ class Import is export {
 					# ("{path}//abs/d.dat"), so the fit found no data
 					my $name = $file.IO.basename;
 		   			@files.push: $name;
-		   			$file.IO.copy("{self.path}/$name");
+					validate-data-metadata($file.Str, $file.IO.slurp);
+					$file.IO.copy("{self.path}/$name");
 				}
 			}
 		}
@@ -116,7 +120,9 @@ class Import is export {
 	method !fitteia-blocks ($file) {
 		my %options = %!options;
 		my @files;
-		my @blocks = $file.IO.slurp.split(/'#' <ws> DATA <ws>/);
+		my $data = $file.IO.slurp;
+		validate-data-metadata($file.Str, $data);
+		my @blocks = $data.split(/'#' <ws> DATA <ws>/);
 		for (1 ..^ @blocks.elems) -> $i {
 			# the file's own name, not its path (as for a plain data file)
 			my $file-name="{$file.IO.basename.IO.extension('').Str}-block{ sprintf('%03d',$i.Int) }.dat";

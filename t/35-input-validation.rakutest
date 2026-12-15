@@ -1,0 +1,36 @@
+use Test;
+use OneFit;
+use OneFit::Engine::DataMetadata;
+use OneFit::Engine::Functions;
+
+for <DATA TAG XAXIS YAXIS> -> $directive {
+    throws-like { validate-data-metadata('points.dat', "\n# $directive = bad, value") },
+        Exception, message => "points.dat:2: # $directive does not allow commas",
+        "commas in # $directive";
+}
+lives-ok {
+    validate-data-metadata('points.dat', "# DATA dum = 1 2\n# fit if c1>0,1\n# plot if c1>0,1", t => 'dum');
+}, 'condition directives can contain commas';
+throws-like {
+    validate-data-metadata('input.json (Dados)', "\n# DATA field = 1 2", t => 'dum');
+}, Exception, message => 'input.json (Dados):2: # DATA variable "field" does not match engine T "dum"',
+    'the DATA name agrees with the engine T field';
+
+my %e = T => 'dum', X => 'x', Parameters => 'a', AuxDeclar => 'double extra,special()';
+sub validate(Str:D $formula, %engine = %e) {
+    Function.new.No(1).decode($formula, %engine).validate-model(%engine, 2);
+}
+lives-ok { validate('a*x + dum + dum_0 + extra + special(1e-5) + M_PI') },
+    'accepts declared names, the dataset index and C expression syntax';
+throws-like { validate('a*x + missing') }, Exception, message => /'undeclared variable "missing"'/,
+    'an unknown variable is diagnosed during model validation';
+throws-like { validate('a*x + β') }, Exception, message => /'undeclared variable "β"'/,
+    'Unicode variable names are checked too';
+
+my %ode = T => 'dum', X => 't', Parameters => 't0,y0,h,tau';
+lives-ok { validate('NODE1(t,t0,y0,h,"-y/tau")', %ode) }, 'NODE1 derivatives can name their state variables';
+throws-like { validate('NODE1(t,t0,y0,h,"-y/tau",bad_index)', %ode) },
+    Exception, message => /'undeclared variable "bad_index" in NODE1 solve index'/,
+    'NODE1 solve indices are checked too';
+
+done-testing;

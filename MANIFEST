@@ -58,6 +58,7 @@ lib/OneFit/Engine/Axes.rakumod
 lib/OneFit/Engine/Blocks.rakumod
 lib/OneFit/Engine/CodeC.rakumod
 lib/OneFit/Engine/Functions.rakumod
+lib/OneFit/Engine/DataMetadata.rakumod
 lib/OneFit/Engine/Grammars.rakumod
 lib/OneFit/Engine/Graphs.rakumod
 lib/OneFit/Engine/Import.rakumod
