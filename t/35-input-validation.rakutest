@@ -42,6 +42,7 @@ for (
     '# TITLE "\-\-NMP 10 nm in H\s2\N\-\-O" 20000 500',
     '# TITLE "" 0.0005 -2 6',
     '#TITLE "a)" 1 17.5',
+    '# TITLE "x" .5 +1.e-3',
 ) -> $line {
     lives-ok { validate-data-metadata('f.dat', "# DATA T = 1\n$line\n1 2") }, "title line: $line";
 }
@@ -51,6 +52,12 @@ for (
     '# TITLE "Run 1"',
     '# TITLE "Run 1" 0.5',
     '# TITLE "Run 1" left top',
+    '# TITLE "Run 1" NaN 0.5',
+    '# TITLE "Run 1" 0.5 Inf',
+    '# TITLE "Run 1" 0.1+2i 0.5',
+    '# TITLE "Run 1" 0x1p3 0.5',
+    '# TITLE "Run 1" 1. -.',
+    '# TITLE "Run 1" ١ 0.5',
     '# TITLE "say "hi"" 0.5 0.9',
     '# TITLE',
 ) -> $line {
@@ -59,5 +66,41 @@ for (
 }
 lives-ok { validate-data-metadata('f.dat', "# XAXIS Normal 0 1 1 1 decimal 0 TITLE of x\n# TITLES here") },
     'TITLE in another line, or a longer word, is no title line';
+
+# Names the engine's headers declare may be used in a model; prototype
+# parameter names may not (OFE-Go's TestHeaderDeclaredNames, same text).
+is header-declared-names(q:to/H/).join(' '),
+    #ifdef WITH_PERL
+    #include <perl.h>
+    #endif
+    #define YES 1
+    #define GETPAR(a,b)\
+    ({ int j; for(j=0;j<par[0];j++){ if(!strcmp(ParNames[j],(b))) (a)=j; } })
+    /* extern int commented; */
+    extern char *version_number;
+    extern int Ma,Mfit,*Ndata,*Lista,NT;
+    extern double ***VData,*_T,**AA;
+    extern option long_options[];
+    extern double (**function)(double x, double par[], double t);
+    static const int TABLE[2] = {1, 2};
+    typedef struct { char *name; int flag; } Foption;
+    double BPP(double f,double a,double tauc);
+    static int helper(void) { int local = 1; return local; }
+    H
+    'YES GETPAR version_number Ma Mfit Ndata Lista NT VData _T AA long_options TABLE Foption',
+    'header declarations';
+{
+    my $root = $*TMPDIR.add("ofe-headers-$*PID");
+    mkdir "$root/include/ext/x";
+    mkdir "$root/etc";
+    spurt "$root/include/globals.h", "extern char *version_number;\nextern int Ma,NT;\ndouble BPP(double f,double a,double tauc);\n";
+    spurt "$root/include/ext/x/x.h", "#define XCONST 2\n";
+    spurt "$root/elsewhere.h", "extern double elsewhere_var;\n";
+    spurt "$root/etc/extensions.mk", "EXTERNAL_MODEL_INCLUDES := -I$root/include/ext/x -include $root/elsewhere.h\n";
+    my $names = header-names(~$root);
+    ok $names{all <version_number Ma NT XCONST elsewhere_var>}, 'include tree and extensions.mk headers are read';
+    nok $names<tauc>, 'prototype parameter names are not declarations';
+    run 'rm', '-rf', ~$root;
+}
 
 done-testing;
