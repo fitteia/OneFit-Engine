@@ -232,6 +232,18 @@ else {
         '9.9999999e5' => '10\S6\N', '-22' => '-22', '5000' => '5000', '0.5' => '0.5', 'p96 "a"' => "p96 'a'", '0' => '0' {
         is OneFit::InverseLaplace::stack-text(.key), .value, "stack label {.key}";
     }
+    # profiles in different time units share the axis only converted (Codex
+    # audit 2026-12-15); a unit not known draws none; no unit: the stack's.
+    # As OFE-Go's TestStackUnits.
+    my &units = -> *@u { OneFit::InverseLaplace::stack-scales((@u.kv.map(-> $i, $u { %( id => $i + 1, unit => $u ) })).List) };
+    my ($u, $sc, $note) = units('s', 'ms', 's');
+    ok $u eq 's' && $sc[1] == 1e-3 && $sc[2] == 1 && $note eq 'times in ms converted to s', 'stack units: s and ms';
+    ($u, $sc, $note) = units('', 'µs', 'ms');
+    ok $u eq 'µs' && $sc[0] == 1 && abs($sc[2] - 1000) < 1e-9, 'stack units: no unit, µs, ms';
+    ($u, $sc, $note) = units('s', 'furlong');
+    ok !$sc.defined && $note eq q{not drawn: block 1's times are in "s", block 2's in "furlong"}, 'stack units: one not known';
+    ($u, $sc, $note) = units('ms', 'ms');
+    ok $sc.List eqv (1e0, 1e0) && $note eq '', 'stack units: the same';
 }
 # The stack of profiles (OFE-Go's inverse_laplace_stack_test.go is the
 # twin): ordered by a DATA value, each of area 1, back to front, filled.
@@ -270,7 +282,8 @@ if $probe.exitcode == 0 {
     my @s = sets($plots.add('profiles-stack'));
     ok @s.elems == 3 && @s[0][0][1] > @s[1][0][1] > @s[2][0][1] == 0, 'stack: three profiles, back (highest value) to front';
     my $par = $plots.add('profiles-stack.agr-par').slurp;
-    ok so(('string def "5e3"', 'string def "1e5"', 'string def "3e6"', 'xaxis  tick out', 'frame linestyle 0', 'yaxis  ticklabel off', 'legend off').map({ $par.contains($_) }).all),
+    # the labels in power form (stack-text): 5e3 is 5x10^3, 1e5 10^5, 3e6 3x10^6
+    ok so(('string def "5\\x\\#{b4}\\f{}10\\S3\\N"', 'string def "10\\S5\\N"', 'string def "3\\x\\#{b4}\\f{}10\\S6\\N"', 'xaxis  tick out', 'frame linestyle 0', 'yaxis  ticklabel off', 'legend off').map({ $par.contains($_) }).all),
         'stack: labelled by the DATA values, ticks out, no frame, no Y scale';
     ok so((^3).map(-> $k { $par.comb(/\n '    s' $k ' type '/).elems == 1 && $par.contains("    s$k fill type 1\n") && !$par.contains("    s$k fill type 0\n") }).all) && !$par.contains('    s3 '),
         'stack: every set defined once, filled white';
@@ -295,6 +308,24 @@ if $probe.exitcode == 0 {
     my $one = $sd.add('one-plots');
     solve('--min-time=1e-4', "--plot-dir=$one", stack-input($sd.add('one'), '5e3').Str);
     nok $one.add('profiles-stack').e, 'stack: not drawn for one profile';
+    # a redraw that fails keeps the earlier plots (Codex audit 2026-12-15: a
+    # plot-go passing the version check but failing to draw left none), as
+    # OFE-Go's TestInverseLaplaceFailedRedrawKeepsPlots
+    {
+        my $kept = $sd.add('kept');
+        solve('--min-time=1e-4', "--plot-dir=$kept", $in.Str);
+        my %before = $kept.dir.map({ .basename => .slurp(:bin).list.join(',') });
+        my $stub = $sd.add('stub');
+        $stub.mkdir;
+        $stub.add('plot-go').spurt("#!/bin/sh\ncase \"\$1\" in -version|--version) echo plot-go v9; exit 0;; esac\nexit 42\n");
+        $stub.add('plot-go').chmod(0o755);
+        my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--max-time=10', '--min-time=1e-4',
+            "--plot-dir=$kept", $in.Str, :out, :err, :env(%*ENV, PATH => "$stub:{ %*ENV<PATH> }");
+        my $r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
+        my %after = $kept.dir.map({ .basename => .slurp(:bin).list.join(',') });
+        ok %before<profiles-stack.agr> && %before<fit-curves-1.agr> && $r<blocks>.elems == 3 && $r<plotWarnings>.elems == 4 && %after eqv %before,
+            'a failed redraw keeps every earlier plot file';
+    }
     # one stack from saved results, what a batch shares
     my @results = (('3e6', '1e5'), ('5e3',)).kv.map(-> $i, @fr {
         my ($c, $o) = solve('--min-time=1e-4', stack-input($sd.add("r$i"), |@fr).Str);
@@ -305,7 +336,7 @@ if $probe.exitcode == 0 {
     my $bo = $p.out.slurp(:close); $p.err.slurp(:close);
     $par = $batch.add('profiles-stack.agr-par').slurp;
     ok from-json($bo)<operation> eq 'stack' && sets($batch.add('profiles-stack')).elems == 3 &&
-       $par.contains('string def "5e3"') && $par.contains('string def "3e6"') && $batch.add('profiles-stack.pdf').e,
+       $par.contains('string def "5\\x\\#{b4}\\f{}10\\S3\\N"') && $par.contains('string def "3\\x\\#{b4}\\f{}10\\S6\\N"') && $batch.add('profiles-stack.pdf').e,
         'stack: one stack from saved results across files';
     my ($oc, $other) = solve('--min-time=1e-3', stack-input($sd.add('other'), '1e4').Str);
     $sd.add('other.json').spurt($other);

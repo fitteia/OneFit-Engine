@@ -568,30 +568,49 @@ sub input-among-files(@inputs, $dir, @names) {
     }
 }
 
-# Remove the block's plot files before they are drawn again: a name that
-# is a symbolic or hard link to another file is unlinked (only the link
-# goes), so writing it creates a new file and never changes the file it
-# pointed to. Every name is checked first: if one is a directory or
-# anything else that is not a file or a link, nothing is removed and the
-# block is not drawn (its earlier plots stay). OFE-Go's clearPlotFiles is
-# the twin.
-sub clear-plot-files(IO::Path $dir, Int $id) {
-    clear-files($dir, plot-files($id));
-}
-
-# clear-plot-files for any names: all checked, then all removed (OFE-Go's
-# clearFiles).
-sub clear-files(IO::Path $dir, @names) {
+# set-aside-files moves a plot's files aside before it is drawn again: a
+# name that is a symbolic or hard link to another file is moved itself
+# (only the link), so drawing creates a new file and never changes the file
+# it pointed to. Every name is checked first: if one is a directory or
+# anything else that is not a file or a link, nothing is moved and the plot
+# is not drawn (its earlier files stay). It returns done: done(True)
+# removes the moved files; done(False) - the drawing failed - removes what
+# was written in their place and puts them back, so a failed redraw keeps
+# the earlier plot (Codex audit 2026-12-15). OFE-Go's setAsideFiles.
+sub set-aside-files(IO::Path $dir, @names --> Callable) {
     for @names -> $name {
         my $f = $dir.add($name);
         next if $f.l || !$f.e;
         die "cannot replace $name: it is a directory" if $f.d;
         die "cannot replace $name: it is not a file" unless $f.f;
     }
+    my %aside;
+    my &restore = {
+        for @names -> $name {
+            next unless %aside{$name}:exists;
+            $dir.add($name).unlink;
+            %aside{$name}.rename($dir.add($name));
+        }
+    };
     for @names -> $name {
         my $f = $dir.add($name);
         next unless $f.l || $f.e;
-        $f.unlink or die "cannot replace $name";
+        my $tmp = $dir.add(".$name.prev-$*PID");
+        unless try { $f.rename($tmp); True } {
+            restore();
+            die "cannot replace $name";
+        }
+        %aside{$name} = $tmp;
+    }
+    -> Bool $ok {
+        if $ok {
+            .unlink for %aside.values;
+        } else {
+            for @names -> $name {
+                $dir.add($name).unlink unless %aside{$name}:exists;   # written by the failed drawing
+            }
+            restore();
+        }
     }
 }
 
@@ -635,19 +654,22 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             }
             $gb.Graph.Curves[0]<errorbars> = 'on' if %opt<errorbars> || %opt<reduced-chi2>;
             $gb.No($id - 1);
-            clear-plot-files($dir, $id);
+            # a failed drawing puts the earlier plots back
+            my &done = set-aside-files($dir, plot-files($id));
+            my $drawn = False;
+            LEAVE { done($drawn) if &done.defined }
             write-decay($gb, %b, @grid, %opt, $dir);
             write-profile($gb, %b, @grid, $dir);
+            $drawn = True;
             CATCH { default { @warnings.push: "block $id: plot not written: { .message }" } }
         }
     }
     # The stack of all the solved profiles, when there are two or more.
     my @sources = @blocks.map({ .<block> });
-    my $unit = @sources.map({ .<unit> // '' }).first(*.chars) // '';
     my ($entries, $notes) = stack-entries(@sources, %opt<stack-by> // 1);
     @warnings.push("stack: $_") for @$notes;
     try {
-        write-stack($dir, @grid, $unit, @$entries, ?%opt<perspective>);
+        write-stack($dir, @grid, @$entries, ?%opt<perspective>);
         CATCH { default { @warnings.push: "stack: plot not written: { .message }" } }
     }
     @warnings.List
@@ -878,6 +900,9 @@ sub stack-entries(@sources, Int $stack-by) {
         else { @warnings.push("block %s<id>: no positive area, left out of the stack") }
     }
     return ((), ()) if @kept.elems < 2;
+    my ($unit, $scales, $note) = stack-scales(@kept);
+    return ((), (|@warnings, $note).List) unless $scales.defined;
+    @warnings.push($note) if $note.chars;
     # Plain columns have no DATA line: block order, nothing to warn about.
     my $by-value = $stack-by > 0 && so @kept.first({ (.<data> // ()).elems });
     my @values;
@@ -899,11 +924,37 @@ sub stack-entries(@sources, Int $stack-by) {
         my $label = %s<tag> // '';
         $label = "block%s<id>" unless $label.chars;
         $label = ~%s<data>[$stack-by - 1] if $by-value;
-        %( :$label, value => ($by-value ?? @values[$i] !! 0e0),
+        %( :$label, value => ($by-value ?? @values[$i] !! 0e0), :$unit, scale => $scales[$i],
            density => %s<densityPerDecade>.map({ .Num / $area }).List )
     });
     @entries = @entries.sort({ .<value> }) if $by-value;   # sort is stable
     (@entries.List, @warnings.List)
+}
+
+# The time units a stack converts between (a block's unit is its X-axis
+# label's): blocks in s and in ms share one axis only converted (Codex
+# audit 2026-12-15: they were drawn in one unit's numbers, 1000x off).
+my %STACK-UNIT-SECONDS = 's' => 1e0, 'sec' => 1e0, 'ms' => 1e-3, 'µs' => 1e-6, 'μs' => 1e-6, 'us' => 1e-6,
+                         'ns' => 1e-9, 'min' => 60e0, 'h' => 3600e0;
+
+# stack-scales: the stack's unit (the first block's that has one), each
+# block's factor into it (a block without a unit is taken as in it) and a
+# note; no factors when two given units differ and one is not known. OFE-Go's
+# stackScales.
+our sub stack-scales(@kept) {
+    my $giver = @kept.first({ (.<unit> // '').chars }) // @kept[0];
+    my $unit = $giver<unit> // '';
+    my (@scales, @other);
+    for @kept -> %s {
+        my $u = %s<unit> // '';
+        if $u eq $unit || !$u.chars { @scales.push(1e0); next }
+        my ($from, $to) = %STACK-UNIT-SECONDS{$u}, %STACK-UNIT-SECONDS{$unit};
+        return ($unit, Nil, "not drawn: block $giver<id>'s times are in \"$unit\", block %s<id>'s in \"$u\"")
+            unless $from.defined && $to.defined;
+        @scales.push($from / $to);
+        @other.push($u) unless $u eq any(@other);
+    }
+    ($unit, @scales.List, @other ?? "times in { @other.join(', ') } converted to $unit" !! '')
 }
 
 # The profiles labelled: at most ten, spread evenly from the front (0) to
@@ -942,14 +993,21 @@ our sub stack-labelled(Int $n) {
 # the parameter file a profile gets, changed for a stack: no frame, no Y
 # scale, ticks out on the bottom axis only, one white-filled line set per
 # profile, back to front.
-sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
+sub write-stack(IO::Path $dir, @grid, @entries, Bool $perspective) {
     my $n = @entries.elems;
     return if $n < 2;
-    clear-files($dir, stack-files());
+    my $unit = @entries[0]<unit> // '';
+    # the times each profile spans, in the stack's unit
+    my $lo = @entries.map({ @grid[0] * .<scale> }).min;
+    my $hi = @entries.map({ @grid[*-1] * .<scale> }).max;
+    # a failed drawing puts the earlier stack back
+    my &done = set-aside-files($dir, stack-files());
+    my $drawn = False;
+    LEAVE { done($drawn) if &done.defined }
     my $peak = @entries.map({ .<density>.max }).max;
     die "the profiles are all zero" unless $peak > 0;
     my $dy = $peak * min(1e0, 2.5e0 / ($n - 1));
-    my $dx = $perspective ?? 0.25e0 * log10(@grid[*-1] / @grid[0]) / ($n - 1) !! 0e0;
+    my $dx = $perspective ?? 0.25e0 * log10($hi / $lo) / ($n - 1) !! 0e0;
     my &shift = -> $i { 10e0 ** ($dx * $i) };
     my $gb = Block.new.No(0).read("# DATA \n# TAG = stack\n1 1\n2 2\n3 3\n", :quiet);
     my $label = 'relaxation time';
@@ -958,7 +1016,7 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     $x.h<type label format precision> = 'Logarithmic', $label, 'power', '0';
     $x.auto(True);
     # room on the right for the labels
-    $x.scale(min => @grid[0], max => @grid[*-1] * shift($n - 1) * 8, nt => 5, :auto);
+    $x.scale(min => $lo, max => $hi * shift($n - 1) * 8, nt => 5, :auto);
     my $y = copy-axis($gb.Graph.Yaxis, 'YAXIS');
     # short (user, 2026-12-15): each profile's area is 1, as the README says
     $y.h<type label> = 'Normal', 'amplitude (a.u.)';
@@ -1025,11 +1083,11 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     my $labels = stack-labelled($n).map(-> $i {
         sprintf("with string\n    string on\n    string loctype world\n    string g0\n    string %.6g, %.6g\n" ~
                 "    string color 1\n    string rot 0\n    string font 4\n    string just 0\n    string char size 0.600000\n    string def \"%s\"\n",
-                @grid[*-1] * shift($i) * 1.3e0, $dy * $i, stack-text(@entries[$i]<label>))
+                @grid[*-1] * @entries[$i]<scale> * shift($i) * 1.3e0, $dy * $i, stack-text(@entries[$i]<label>))
     }).join;
     $text = $text.subst(/\n+ $/, '') ~ "\n" ~ $labels;
     my $data = (reverse ^$n).map(-> $i {
-        my ($off, $s) = $dy * $i, shift($i);
+        my ($off, $s) = $dy * $i, shift($i) * @entries[$i]<scale>;
         sprintf("%.10g %.10g\n", @grid[0] * $s, $off) ~
         (^@grid).map({ sprintf("%.10g %.10g\n", @grid[$_] * $s, @entries[$i]<density>[$_] + $off) }).join ~
         sprintf("%.10g %.10g\n&\n", @grid[*-1] * $s, $off)
@@ -1037,6 +1095,7 @@ sub write-stack(IO::Path $dir, @grid, Str $unit, @entries, Bool $perspective) {
     $dir.add("{STACK}.agr-par").spurt($text);
     $dir.add(STACK).spurt($data);
     plot-go-args($dir, STACK, ('-settype', 'xy', STACK, '-param', "{STACK}.agr-par"));
+    $drawn = True;
 }
 
 # One stack from saved solve results (the JSON a solve writes, one per input
@@ -1046,7 +1105,7 @@ sub inverse-laplace-stack(@paths, Str:D :$plot-dir!, Int:D :$stack-by!, Bool:D :
     die "--stack-results draws into --plot-dir from one or more saved solve results"
         unless $plot-dir.chars && @paths;
     die "--stack-by must be 0 (block order) or a DATA value's position, 1 or more" if $stack-by < 0;
-    my (@grid, $unit, @sources);
+    my (@grid, @sources);
     for @paths -> $path {
         my %r = from-json($path.IO.slurp);
         die "$path: not a solve result (no grid)" unless (%r<grid> // ()).elems >= 2;
@@ -1056,11 +1115,12 @@ sub inverse-laplace-stack(@paths, Str:D :$plot-dir!, Int:D :$stack-by!, Bool:D :
             die "$path: its relaxation-time grid differs from @paths[0]'s";
         }
         for (%r<blocks> // ()).grep({ .<status> eq 'ok' }) -> %b {
-            $unit //= %b<unit> if (%b<unit> // '').chars;
             @sources.push(%b);
         }
     }
     my ($entries, $notes) = stack-entries(@sources, $stack-by);
+    # units that cannot share an axis: that is why, not the count
+    with $notes.first(*.starts-with('not drawn: ')) { die "no stack: { .substr(11) }" }
     die "a stack needs at least two solved profiles" if $entries.elems < 2;
     my $dir = $plot-dir.IO;
     $dir.mkdir;
@@ -1068,6 +1128,6 @@ sub inverse-laplace-stack(@paths, Str:D :$plot-dir!, Int:D :$stack-by!, Bool:D :
     my $probe = run 'plot-go', '-version', :out, :err;
     $probe.out.slurp(:close); $probe.err.slurp(:close);
     die "plots not written: plot-go not found" unless $probe.exitcode == 0;
-    write-stack($dir, @grid, $unit // '', @$entries, $perspective);
+    write-stack($dir, @grid, @$entries, $perspective);
     say to-json(%( schemaVersion => 1, operation => 'stack', plotWarnings => $notes.Array ));
 }
