@@ -588,7 +588,7 @@ our sub draw-files(IO::Path $dir, @names, &draw) {
         die "cannot replace $name: it is not a file" unless $f.f;
     }
     my $tmp;
-    repeat { $tmp = $dir.add(".drawing-$*PID-{ (^1e9).pick }") } while $tmp.e;
+    repeat { $tmp = $dir.add(".drawing-$*PID-{ (^1_000_000_000).pick }") } while $tmp.e;
     $tmp.mkdir;
     LEAVE { if $tmp.d { .unlink for $tmp.dir; $tmp.rmdir } }
     draw($tmp);
