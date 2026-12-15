@@ -590,7 +590,7 @@ our sub draw-files(IO::Path $dir, @names, &draw) {
     my $tmp;
     repeat { $tmp = $dir.add(".drawing-$*PID-{ (^1_000_000_000).pick }") } while $tmp.e;
     $tmp.mkdir;
-    LEAVE { if $tmp.d { .unlink for $tmp.dir; $tmp.rmdir } }
+    LEAVE { if $tmp.defined && $tmp.d { .unlink for $tmp.dir; $tmp.rmdir } }
     draw($tmp);
     for @names -> $name {
         my ($from, $to) = $tmp.add($name), $dir.add($name);
@@ -645,6 +645,9 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             $gb.No($id - 1);
             # a failed or stopped drawing keeps the earlier plots
             draw-files($dir, plot-files($id), -> $tmp {
+                # the block's files are written where it is drawn
+                $gb.path(~$tmp);
+                $gb.Graph.path(~$tmp);
                 write-decay($gb, %b, @grid, %opt, $tmp);
                 write-profile($gb, %b, @grid, $tmp);
             });
