@@ -169,7 +169,8 @@ sub make-design(@times, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $p
 sub solve-spectrum(@times, @signal, @sigma, @grid, Num:D $lambda, Bool:D $baseline, Str:D $penalty, %cache, :%upen) {
     # one design with a baseline, one without: --recovery=auto solves a
     # block both ways
-    my $key = $baseline ?? 'design-baseline' !! 'design';
+    # keyed by the grid too: each block has its own support (block-support)
+    my $key = ($baseline ?? 'design-baseline' !! 'design') ~ "|{@grid[0]}|{@grid.elems}";
     my $design = %cache{$key};
     unless $design.defined && $design.times eqv @times.Array && $design.sigma eqv @sigma.Array {
         $design = make-design(@times, @sigma, @grid, $lambda, $baseline, $penalty);
@@ -341,6 +342,24 @@ sub block-error(%block, Str:D $code, Str:D $message) {
     %block
 }
 
+# The part of the run's grid a block may have weight on: @grid[$from ..^ $to],
+# the relaxation times at most half a decade beyond its own measured times
+# (user, 2026-12-16). A component much faster than the block's first point,
+# or much slower than its last, adds nothing the data can see - only the
+# unmeasured signal at t = 0 - so on one grid shared by blocks measured over
+# different times it would come from the smoothing, not the data. The whole
+# grid when fewer than three points would be left. OFE-Go's blockSupport is
+# the twin.
+our sub block-support(@times, @grid --> List) {
+    my @positive = @times.grep(* > 0);
+    return (0, @grid.elems) unless @positive;
+    my $lo = @positive.min / sqrt(10e0) * (1e0 - 1e-9);
+    my $hi = @times.max * sqrt(10e0) * (1e0 + 1e-9);
+    my @in = @grid.keys.grep({ $lo <= @grid[$_] <= $hi });
+    return (0, @grid.elems) if @in.elems < 3;
+    (@in[0], @in[*-1] + 1)
+}
+
 sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cache) {
     my $tag = '';
     for $text.lines -> $line {
@@ -401,14 +420,23 @@ sub read-block(Int:D $id, Str:D $text, :%settings, Bool:D :$list, :@grid, :%cach
     # baseline, then given back in the measured sign. auto: each block both
     # ways, the rising fit kept only when strictly better (OFE-Go's
     # solveInversion).
+    my ($from, $to) = block-support(@times, @grid);
+    my @support = @grid[$from ..^ $to];
     my sub solve(Bool $rising) {
-        my $solved = solve-spectrum(@times, $rising ?? @observed.map({ -$_ }).Array !! @observed, @weighting, @grid,
+        my $solved = solve-spectrum(@times, $rising ?? @observed.map({ -$_ }).Array !! @observed, @weighting, @support,
             %settings<lambda>.Num, $rising || %settings<baseline>,
             %settings<penalty> eq 'upen' ?? 'curvature' !! %settings<penalty>, %cache, upen => %settings<upen> // {});
         if $solved.defined && $rising {
             $solved<baseline> = -$solved<baseline>;
             $solved<reconstructed> = $solved<reconstructed>.map({ -$_ }).Array;
             $solved<residuals> = $solved<residuals>.map({ -$_ }).Array;
+        }
+        if $solved.defined && ($from > 0 || $to < @grid.elems) {
+            # on the whole grid: no weight outside the support
+            for <amplitude densityPerDecade> -> $k {
+                $solved{$k} = [|(0e0 xx $from), |$solved{$k}, |(0e0 xx (@grid.elems - $to))];
+            }
+            $solved<support> = [@grid[$from], @grid[$to - 1]];
         }
         $solved
     }

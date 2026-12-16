@@ -445,4 +445,36 @@ else {
     $p.out.slurp(:close); $p.err.slurp(:close);
     isnt $p.exitcode, 0, 'recovery: off, on or auto only';
 }
+# A block may only have weight within half a decade of its own measured
+# times, on a grid shared with blocks measured from earlier (OFE-Go's
+# TestBlockSupport).
+{
+    use OneFit::InverseLaplace;
+    my @grid = (^61).map({ 10e0 ** (-5 + $_ / 10) });
+    my ($from, $to) = OneFit::InverseLaplace::block-support((0, 1e-3, 1e-2, 0.1), @grid);
+    ok abs(@grid[$from] - 10e0 ** -3.5) < 1e-12 && abs(@grid[$to - 1] - 10e0 ** -0.5) < 1e-12,
+        "support: half a decade beyond the block's own times (@grid[$from] .. @grid[$to - 1])";
+    is-deeply OneFit::InverseLaplace::block-support((1e-3, 1.1e-3, 1.2e-3), @grid[^3]), (0, 3),
+        'support: the whole grid when fewer than three points would be left';
+    # two blocks in one run, from 0.1 ms and from 1 ms: the second has no
+    # weight below 10^-3.5
+    my $dir = $*TMPDIR.add("ofe-ilp-support-$*PID");
+    $dir.mkdir;
+    my $in = $dir.add('two.dat');
+    $in.spurt: (('# DATA f = 1', 1e-4), ('# DATA f = 2', 1e-3)).map(-> ($head, $t0) {
+        "$head\n" ~ (^30).map({ my $x = $t0 * 10e0 ** ($_ / 10); "$x {0.5 * exp(-$x / 0.01) + 0.5 * exp(-$x / 0.2)}" }).join("\n") ~ "\n"
+    }).join("\n");
+    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--penalty=curvature', '--min-time=1e-5', '--max-time=10', $in.Str, :out, :err;
+    my $out = $p.out.slurp(:close); $p.err.slurp(:close);
+    my %r = from-json($out);
+    my @g = %r<grid>.List;
+    my %b = %r<blocks>[1];
+    my $low = (^@g).grep({ @g[$_] < 10e0 ** -3.5 * (1 - 1e-9) });
+    ok @g[0] < 1e-4 && $low && so(%b<amplitude>[$low.List].all == 0) && %b<support>[0] == @g[$low.max + 1],
+        'support: a block measured from 1 ms has no weight below 10^-3.5 on the run grid';
+    my $first = @g.first(* >= 10e0 ** -4.5 * (1 - 1e-9));
+    ok %r<blocks>[0]<support>[0] == $first, 'support: the block measured from 0.1 ms starts half a decade before it';
+    $dir.add('two.dat').unlink; $dir.rmdir;
+}
+
 done-testing;
