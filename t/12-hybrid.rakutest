@@ -23,7 +23,7 @@ my class OutputCapture {
     method captured () { @!lines.join }
 }
 
-plan 3;
+plan 4;
 
 $time = now;
 # MINUIT's parameter limit: the install record (onefite-c-code's engine.pl
@@ -39,8 +39,12 @@ sub minuit-limit {
 cmp-ok minuit-limit(), '>=', 225, "hybrid fit test can only be performed when INSTALL ... --minuit=225 ({ now -$time } s)" ; 
 
 $time = now;
-my $eng = Engine.new.path("$workfolder").read("$test-path/12/p96.json").fit( :hybrid ).save("$workfolder/hybrid.json");
+my $eng = Engine.new.path("$workfolder").read("$test-path/12/p96.json");
+# OFE-GUI's Save as note: the fit's own results replace the ones it was about
+$eng.h<ResultsFitType> = 'Individual';
+$eng.fit( :hybrid ).save("$workfolder/hybrid.json");
 is "$workfolder/hybrid.json".IO.e, True, "hybrid fit finish ok! ({ now -$time } s)" ;
+nok "$workfolder/hybrid.json".IO.slurp.contains('ResultsFitType'), 'a fit drops the Save-as ResultsFitType note';
 
 $time = now;
 shell("{ ::('OFE-PATH') }/../bin/pdf2mp4 All.mp4 All.pdf > pdf2mp4.log 2>&1",:cwd("$workfolder"));

@@ -24,10 +24,17 @@ my class OutputCapture {
     method captured () { @!lines.join }
 }
 
-plan 1;
+plan 2;
 $time = now;
 $eng.save("$workfolder/test1.json");
 is "$workfolder/test1.json".IO.slurp, "$test-path/1/test1.json".IO.slurp, "convert sav to json works! ({ now - $time } sec)";;
+
+# OFE-GUI's Save as notes ResultsFitType when a fit is saved with its
+# input's FitType; a conversion (no fit) keeps it - a fit drops it
+# (t/12-hybrid.rakutest)
+$eng.h<ResultsFitType> = 'Individual';
+$eng.save("$workfolder/test1-note.json");
+ok "$workfolder/test1-note.json".IO.slurp.contains('ResultsFitType'), 'a conversion keeps the Save-as ResultsFitType note';
 
 
 

@@ -693,6 +693,11 @@ class Engine is export {
 		Bool :$R2 = False,
 		Bool :$quiet=False
 	       ) {
+     # OFE-GUI's Save as writes ResultsFitType when a fit is saved with its
+     # input's FitType instead of the one it ran with; this fit's results
+     # replace those, so the note no longer applies (a plain conversion,
+     # with no fit, keeps it).
+     %!engine<ResultsFitType>:delete;
      # Explicit CLI Global/Individual overrides have already updated FitType.
      # Keep Hybrid in the saved description, and enable expansion on reopen.
      $hybrid = True if (%!engine<FitType> // '') eq 'Hybrid';
