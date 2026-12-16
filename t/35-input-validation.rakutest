@@ -24,6 +24,7 @@ use OneFit::Engine::Functions;
         '#TITLE "a)" 1 17.5',
         '# TITLES here',
         '# XAXIS Normal 0 1 1 1 decimal 0 TITLE of x',
+        '# TITLE="Run 1" 0.5 0.9',
         '# TAG = run1',
         '# fit if c1>0,1',
     ) { one($_, Str) }
@@ -41,6 +42,12 @@ use OneFit::Engine::Functions;
         '# TITLE "Run 1" 0.1+2i 2' => '# TITLE "Run 1" 0.5 9',
         '# TITLE "say "hi"" 0.5 0.9' => '# TITLE "say hi" 0.5 0.9',
         '# TITLE' => '# TITLE "" 0.5 9',
+        # "=" with no blank after it (Codex audit 2026-12-16): the whole
+        # text kept, as with a blank; a position must be finite
+        '# TITLE=Run 1 0.9' => '# TITLE "Run 1 0.9" 0.5 9',
+        '#TITLE=Run 1' => '#TITLE "Run 1" 0.5 9',
+        '# TITLE "Run 1" 1e999 2' => '# TITLE "Run 1" 0.5 9',
+        '# TITLE "Run 1" 1 -1e999' => '# TITLE "Run 1" 0.5 9',
     ) { one(.key, .value) }
     my $crlf = "# DATA T = 1\r\n# TAG = a\r\n1 2\r\n";
     is repair-data-metadata('f.dat', $crlf), $crlf, 'contents with nothing to repair come back unchanged';

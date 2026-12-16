@@ -7,6 +7,8 @@ unit module OneFit::Engine::DataMetadata;
 
 # A plain decimal number (5e3, -0.5, .5, 20000) - no NaN, Inf, hex or complex.
 my regex title-number { <[+-]>? [ <[0..9]>+ '.'? <[0..9]>* | '.' <[0..9]>+ ] [ <[eE]> <[+-]>? <[0..9]>+ ]? }
+# a title-number that is also finite (1e999 is not); OFE-Go's plainNumber
+sub plain-number(Str() $w --> Bool:D) { so $w ~~ /^ <&title-number> $/ && $w.Num.abs < Inf }
 my regex data-line { ^ \h* '#' \h* DATA [ <[\h=]> | $ ] }
 
 # The smallest x and largest y of the block's data rows (up to the next
@@ -16,7 +18,7 @@ sub block-corner(@block) {
     for @block -> $line {
         last if $line ~~ &data-line;
         my @f = $line.words;
-        next unless @f >= 2 && @f[0] ~~ /^ <&title-number> $/ && @f[1] ~~ /^ <&title-number> $/;
+        next unless @f >= 2 && plain-number(@f[0]) && plain-number(@f[1]);
         if !$x.defined || +@f[0] < $xv { ($x, $xv) = @f[0], +@f[0] }
         if !$y.defined || +@f[1] > $yv { ($y, $yv) = @f[1], +@f[1] }
     }
@@ -34,7 +36,7 @@ sub repair-title(Str $head, Str $rest is copy, @block) {
         $after = $rest.substr($last + 1);
     }
     my @words = $after.words;
-    my $placed = @words >= 2 && @words[0] ~~ /^ <&title-number> $/ && @words[1] ~~ /^ <&title-number> $/;
+    my $placed = @words >= 2 && plain-number(@words[0]) && plain-number(@words[1]);
     return Nil if $placed && $rest.comb('"').elems == 2;
     @words = block-corner(@block) unless $placed;
     $head ~ ' "' ~ $text.subst('"', '', :g) ~ '" ' ~ @words.join(' ')
@@ -55,8 +57,10 @@ sub repair-data-metadata(Str:D $source, Str:D $contents, Str :$t --> Str:D) is e
     my $changed = False;
     for @lines.kv -> $i, $line {
         my $where = "$source:{ $i + 1 }";
-        if $line ~~ /^ (\h* '#' \h* TITLE) [\h* '=']? ([<[\h"]> .*]?) $/ {
-            with repair-title(~$0, ~$1, @lines[$i + 1 .. *]) -> $fixed {
+        # the text after "=" (anything, so "# TITLE=Run 1" too) or after a
+        # blank or quote
+        if $line ~~ /^ (\h* '#' \h* TITLE) [ \h* '=' (.*) | (<[\h"]> .*)? ] $/ {
+            with repair-title(~$0, ~($1 // ''), @lines[$i + 1 .. *]) -> $fixed {
                 @lines[$i] = $fixed;
                 $changed = True;
                 note "$where: # TITLE read as { $fixed.trim }";
