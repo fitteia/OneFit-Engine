@@ -142,10 +142,11 @@ subtest 'workers', {
 subtest 'line options and fit modes', {
     my $jf = $tmp.add('modes.txt');
     $jf.spurt("#2exp\td1.dat\td2.dat\t--hybrid\n#2exp\td1.dat\td2.dat\t--g\n#2exp\td1.dat\td2.dat\n"
-        ~ "#2exp\td1.dat\t--individual\t--fit-methods=simp min\nrun1.json\t--individual\t--#T11_=1e-5\n/abs/d.json\n");
+        ~ "#2exp\td1.dat\t--individual\t--fit-methods=simp min\nrun1.json\t--individual\t--#T11_=1e-5\n/abs/d.json\n"
+        ~ "006-p36-hybrid.json\t--hybrid\n");
     my @jobs = parse-fit-jobs(['@' ~ $jf]);
-    is-deeply @jobs.map(*<name>).List, <2exp-d1-hybrid 2exp-d1-global 2exp-d1 2exp-d1-individual run1-individual d>, 'names';
-    is-deeply @jobs.map({ .<mode> // '' }).List, ('hybrid', 'global', '', 'individual', 'individual', ''), 'modes';
+    is-deeply @jobs.map(*<name>).List, <2exp-d1-hybrid 2exp-d1-global 2exp-d1 2exp-d1-individual run1-individual d 006-p36-hybrid>, 'names (a saved fit named after its mode keeps one -hybrid)';
+    is-deeply @jobs.map({ .<mode> // '' }).List, ('hybrid', 'global', '', 'individual', 'individual', '', 'hybrid'), 'modes';
     is @jobs[4]<kind>, 'saved', 'a saved fit with options';
     is @jobs[4]<data>[0], $tmp.add('run1.json').Str, 'relative to the jobs file';
     is-deeply @jobs[4]<options>.List, ('--individual', '--#T11_=1e-5'), 'its options';

@@ -151,7 +151,10 @@ sub name-fit-jobs(@jobs) {
             else { $model = 'fit' }
             $name = $model ~ '-' ~ stem(%j<data>[0]);
         }
-        $name ~= '-' ~ %j<mode> if %j<mode>;
+        # a saved fit already named after its mode (a batch saved with Save
+        # batch as, reopened and run again) keeps one -hybrid, not
+        # -hybrid-hybrid on each round
+        $name ~= '-' ~ %j<mode> if %j<mode> && !$name.ends-with('-' ~ %j<mode>);
         $name = $name.subst(/ <-[A..Z a..z 0..9 . _ \-]>+ /, '_', :g).subst(/ ^ '_'+ | '_'+ $ /, '', :g);
         $name = 'fit' unless $name;
         # every final name reserved, so a suffixed one never collides with a
