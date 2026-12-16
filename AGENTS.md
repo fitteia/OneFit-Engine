@@ -199,6 +199,26 @@ bite an agent:
   in `docs/README.md` before this pass; it now points at `META6.json`
   instead).
 
+## The GUI's choices are what runs - no hidden flags (mandatory, whole OFE project)
+
+Rule set by the project owner (2026-12-16), for every OFE repo and every
+agent: the system must do what the choices selected in the GUI say they
+do, and never apply flags without a clear indication from the user.
+
+- Every option passed to an engine comes from a visible GUI control or
+  from something the user wrote (a jobs line, an Extra argument, a model).
+- A value written into a saved file (a jobs .txt, a .json, a ZIP) must
+  not later override a visible GUI choice. Example of what went wrong:
+  Save batch as wrote the run's mode (`--hybrid`) on every saved jobs
+  line; reopened, those lines silently overrode the fit-mode selector
+  (the GUI showed Individual, the batch ran Hybrid).
+- Defaults the engines apply on their own (e.g. a saved fit without
+  `FitType` is Global) are fine; adding a flag the user did not choose is
+  not.
+- When you add any behaviour the user did not ask for - a default, a flag
+  written to a file, an override, a rename - say so explicitly in your
+  report and get the user's OK before it is merged.
+
 ## Coding conventions actually observed
 
 There isn't a formal style guide, and the codebase is not internally
