@@ -1012,6 +1012,9 @@ sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $h
     my $peak = @entries.map({ .<density>.max }).max;
     die "the profiles are all zero" unless $peak > 0;
     my $dy = $peak * min(1e0, 2.5e0 / ($n - 1));
+    # the first profile sits above the X axis, not on it (user, 2026-12-16):
+    # every profile is lifted by 8% of the stack's height
+    my $base = 0.08e0 * ($peak + $dy * ($n - 1));
     my $dx = $perspective ?? 0.25e0 * log10($hi / $lo) / ($n - 1) !! 0e0;
     my &shift = -> $i { 10e0 ** ($dx * $i) };
     my $gb = Block.new.No(0).read("# DATA \n# TAG = stack\n1 1\n2 2\n3 3\n", :quiet);
@@ -1026,7 +1029,7 @@ sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $h
     # short (user, 2026-12-15): each profile's area is 1, as the README says
     $y.h<type label> = 'Normal', 'amplitude (a.u.)';
     $y.auto(True);
-    $y.scale(min => 0, max => ($peak + $dy * ($n - 1)) * 1.02e0, nt => 5, :auto);
+    $y.scale(min => 0, max => ($base + $peak + $dy * ($n - 1)) * 1.02e0, nt => 5, :auto);
     $y.h<min> = 0;
     $gb.Graph.Xaxis = $x;
     $gb.Graph.Yaxis = $y;
@@ -1088,11 +1091,11 @@ sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $h
     my $labels = stack-labelled($n).map(-> $i {
         sprintf("with string\n    string on\n    string loctype world\n    string g0\n    string %.6g, %.6g\n" ~
                 "    string color 1\n    string rot 0\n    string font 4\n    string just 0\n    string char size 0.600000\n    string def \"%s\"\n",
-                @grid[*-1] * @entries[$i]<scale> * shift($i) * 1.3e0, $dy * $i, stack-text(@entries[$i]<label>))
+                @grid[*-1] * @entries[$i]<scale> * shift($i) * 1.3e0, $base + $dy * $i, stack-text(@entries[$i]<label>))
     }).join;
     $text = $text.subst(/\n+ $/, '') ~ "\n" ~ $labels;
     my $data = (reverse ^$n).map(-> $i {
-        my ($off, $s) = $dy * $i, shift($i) * @entries[$i]<scale>;
+        my ($off, $s) = $base + $dy * $i, shift($i) * @entries[$i]<scale>;
         sprintf("%.10g %.10g\n", @grid[0] * $s, $off) ~
         (^@grid).map({ sprintf("%.10g %.10g\n", @grid[$_] * $s, @entries[$i]<density>[$_] + $off) }).join ~
         sprintf("%.10g %.10g\n&\n", @grid[*-1] * $s, $off)

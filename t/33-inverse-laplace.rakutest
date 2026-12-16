@@ -312,7 +312,9 @@ if $probe.exitcode == 0 {
     ok so(stack-files-ok($plots)), 'stack: all its files written';
     sub stack-files-ok($d) { <profiles-stack profiles-stack.agr profiles-stack.eps profiles-stack.pdf profiles-stack.agr-par>.map({ $d.add($_).e }).all }
     my @s = sets($plots.add('profiles-stack'));
-    ok @s.elems == 3 && @s[0][0][1] > @s[1][0][1] > @s[2][0][1] == 0, 'stack: three profiles, back (highest value) to front';
+    ok @s.elems == 3 && @s[0][0][1] > @s[1][0][1] > @s[2][0][1] > 0, 'stack: three profiles, back (highest value) to front';
+    # the front profile sits above the X axis (user, 2026-12-16): 8% of the stack's height
+    ok @s[2][0][1] > 0.05 * @s[0][0][1], 'stack: the front profile is lifted off the X axis';
     my $par = $plots.add('profiles-stack.agr-par').slurp;
     # the labels in power form (stack-text): 5e3 is 5x10^3, 1e5 10^5, 3e6 3x10^6
     ok so(('string def "5\\x\\#{b4}\\f{}10\\S3\\N"', 'string def "10\\S5\\N"', 'string def "3\\x\\#{b4}\\f{}10\\S6\\N"', 'xaxis  tick out', 'frame linestyle 0', 'yaxis  ticklabel off', 'legend off').map({ $par.contains($_) }).all),
@@ -321,7 +323,8 @@ if $probe.exitcode == 0 {
         'stack: every set defined once, filled white';
     ok $par.contains('s0 legend "3e6"') && $par.contains('s2 legend "5e3"'), 'stack: the sets are named by their labels, back to front';
     my @f = @s[2].List;
-    my $area = [+] (3 ..^ @f.end).map({ (@f[$_][1] + @f[$_ - 1][1]) / 2 * log10(@f[$_][0] / @f[$_ - 1][0]) });
+    my $b = @f[0][1]; # its baseline
+    my $area = [+] (3 ..^ @f.end).map({ (@f[$_][1] + @f[$_ - 1][1] - 2 * $b) / 2 * log10(@f[$_][0] / @f[$_ - 1][0]) });
     ok abs($area - 1) < 0.05, "stack: the front profile has area 1 ($area)";
     solve('--min-time=1e-4', "--plot-dir=$plots", '--stack-perspective', $in.Str);
     @s = sets($plots.add('profiles-stack'));
