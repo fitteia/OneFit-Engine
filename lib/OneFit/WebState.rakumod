@@ -36,7 +36,10 @@ our sub port-free(Str $ip, Int $port --> Bool) is export {
 # The port to serve on and, when it is not the one asked for, the warning.
 # A port asked for is used when free, 8143 included; only moving up skips
 # 8143.
-our sub choose-port(Str $ip, Int $asked --> List) is export {
+# $how: how the person running it chooses the port - --port=N on the
+# command line, PORT= in the packaged service's settings file
+# (port-setting()).
+our sub choose-port(Str $ip, Int $asked, Str :$how = '--port=N' --> List) is export {
     return $asked, Str if port-free($ip, $asked);
     my @skipped;
     my $p = $asked;
@@ -45,10 +48,81 @@ our sub choose-port(Str $ip, Int $asked --> List) is export {
         if $p == GUI-PORT { @skipped.push: "$p (OFE-GUI's port)"; next }
         return $p, "WARNING: port $asked on $ip is in use - serving on port $p instead"
             ~ (@skipped ?? ", skipping @skipped.join(', ')" !! '')
-            ~ ". Clients must use $p. To choose the port: --port=N."
+            ~ ". Clients must use $p. To choose the port: $how."
             if port-free($ip, $p);
     }
-    die "port $asked on $ip and the next {PORT-TRIES} are in use (8143, OFE-GUI's, never taken): choose one with --port=N\n";
+    die "port $asked on $ip and the next {PORT-TRIES} are in use (8143, OFE-GUI's, never taken): choose one with $how\n";
+}
+
+# The packaged service (onefite-rakupp.service) takes its port from PORT= in
+# this file.
+our constant SERVICE-UNIT is export = 'onefite-rakupp';
+our sub service-settings-file(--> Str) is export { %*ENV<ONEFITE_SERVICE_SETTINGS> // '/etc/default/onefite-rakupp' }
+
+# How to choose the port, for the warning: the settings file when this is
+# the packaged service run by systemd (which sets INVOCATION_ID), else
+# --port=N.
+our sub port-setting(--> Str) is export {
+    ofe-layout() eq 'package' && %*ENV<INVOCATION_ID>
+        ?? "PORT= in {service-settings-file()}, then systemctl restart {SERVICE-UNIT}"
+        !! '--port=N'
+}
+
+# PORT= in the service's settings file (shell syntax: optional quotes,
+# comments), else the default.
+our sub service-port(Str $settings = service-settings-file() --> Int) is export {
+    my $f = $settings.IO;
+    return DEFAULT-PORT unless $f.f;
+    for (try $f.lines) // () -> $l {
+        return +$0 if $l ~~ / ^ \s* [ 'export' \s+ ]? 'PORT=' <["']>? (\d+) <["']>? \s* [ '#' .* ]? $ /;
+    }
+    DEFAULT-PORT
+}
+
+# The TCP ports user UID listens on, from /proc/net/tcp and tcp6 (readable
+# by anyone - the service runs as its own user, whose files are not), as
+# "IP:PORT" (IPv4 only; IPv6 as [::]/[::1] when that is all).
+our sub listening-ports(Int $uid, :@tables = </proc/net/tcp /proc/net/tcp6> --> List) is export {
+    my @found;
+    for @tables -> $t {
+        next unless $t.IO.f;
+        for ((try $t.IO.lines) // ()).skip -> $l {
+            my @f = $l.words;
+            next unless @f >= 8 && @f[3] eq '0A' && @f[7] eq ~$uid;   # 0A: LISTEN
+            my ($hex-ip, $hex-port) = @f[1].split(':');
+            my $port = :16($hex-port);
+            my $ip = $hex-ip.chars == 8
+                ?? $hex-ip.comb(2).reverse.map({ :16($_) }).join('.')
+                !! ($hex-ip ~~ /^ '0'+ $/ ?? '[::]' !! $hex-ip eq '00000000000000000000000001000000' ?? '[::1]' !! "[$hex-ip]");
+            @found.push: "$ip:$port";
+        }
+    }
+    @found.unique.List
+}
+
+# The packaged system service, as anyone can see it: %() when it is not
+# running (or there is no systemd), else pid, ip, port (where its user
+# listens, the asked port or the first above it) and asked (PORT=).
+our sub system-service(--> Hash) is export {
+    return %() unless ofe-layout() eq 'package';
+    my $p = try run 'systemctl', 'show', SERVICE-UNIT, '-p', 'ActiveState', '-p', 'MainPID', :out, :err;
+    return %() without $p;
+    my %v = $p.out.slurp(:close).lines.map({ .split('=', 2) }).flat;
+    my $ = $p.err.slurp(:close);
+    return %() unless (%v<ActiveState> // '') eq 'active' && (%v<MainPID> // 0) > 0;
+    my $pid = +%v<MainPID>;
+    my $line = try "/proc/$pid/status".IO.lines.first(*.starts-with('Uid:'));
+    my $uid = $line ?? +$line.words[1] !! Int;
+    my $asked = service-port();
+    my %s = :$pid, :$asked;
+    with $uid {
+        my @ports = listening-ports($_).map({ .split(':').tail.Int => $_ });
+        with @ports.grep({ .key >= $asked }).sort(*.key).head {
+            %s<port> = .key;
+            %s<ip> = .value.substr(0, .value.rindex(':'));
+        }
+    }
+    %s
 }
 
 # Verify the engine root and the current process identity before reporting a PID.

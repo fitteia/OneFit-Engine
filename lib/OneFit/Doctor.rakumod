@@ -276,12 +276,24 @@ sub doctor-checks() is export {
 
 # Where this install's web service runs (from its record), and
 # whether it had to move off the port asked for.
+# This install's own web service (its record), and for a package the
+# system service onefite-rakupp.service, which runs as its own user and
+# keeps its record where others cannot read it.
 sub web-service-check() {
     my %s = web-state();
-    my $detail = %s
-        ?? "running, PID %s<pid>, on %s<ip>:%s<port>"
-           ~ (%s<asked> && %s<asked> != %s<port> ?? " - WARNING: not on port %s<asked>, which was in use when it started" !! '')
-        !! "not running (default port {DEFAULT-PORT})";
+    my %sys = system-service();
+    my @parts;
+    @parts.push: "running, PID %s<pid>, on %s<ip>:%s<port>"
+        ~ (%s<asked> && %s<asked> != %s<port> ?? " - WARNING: not on port %s<asked>, which was in use when it started" !! '')
+        if %s;
+    if %sys && !(%s && %s<pid> == %sys<pid>) {
+        @parts.push: "system service {SERVICE-UNIT} running, PID %sys<pid>, "
+            ~ (%sys<port>
+                ?? "on %sys<ip>:%sys<port>"
+                   ~ (%sys<port> != %sys<asked> ?? " - WARNING: not on port %sys<asked> (PORT= in {service-settings-file()}), which was in use when it started" !! '')
+                !! "port %sys<asked> or the next free one (journalctl -u {SERVICE-UNIT} says which)");
+    }
+    my $detail = @parts ?? @parts.join('; ') !! "not running (default port {DEFAULT-PORT})";
     Check.new(name => 'web service', :$detail, ok => True, optional => 'onefite service start')
 }
 
