@@ -1,16 +1,29 @@
-# OFE-Raku Debian preview
+# OFE-Raku Debian package
 
-This folder builds the ARM64 preview from the OFE-Raku checkout using a
-Debian 13 container. The preview version uses the commit timestamp followed
-by its short hash. A rebased or cherry-picked commit can sort out of order
-relative to the commits it replaces. Installing a preview over a real
-release is a Debian downgrade.
-Its install script uses the bundled fitting sources to configure the engine offline.
-The [preview workflow template](workflow-preview.yml)
-uploads the tested package, checksums and build information as an
-unpublished artifact for review.
-Copy the template to `.github/workflows/rakupp-package-preview.yml` to
-enable the build with a workflow-scoped GitHub credential.
+This folder builds the `onefite-rakupp` Debian package from the OFE-Raku
+checkout in a Debian 13 container, for the build machine's architecture
+(ARM64 or amd64). Its install script uses the bundled fitting sources to
+configure the engine offline.
+
+**Releases.** On each version tag, the
+[package workflow](../../.github/workflows/rakupp-package.yml) builds and
+tests the package on ARM64 and amd64 and attaches both `.deb` files and
+their `.sha256` checksums to the tag's GitHub release page. A tag with no
+release page (a pre-release) keeps them as workflow artifacts. With `OFE_RAKUPP_RELEASE=TAG`,
+`build.sh` makes the Debian version the tag (`1.3.0-pre1` becomes
+`1.3.0~pre1`, which sorts before `1.3.0`) and refuses sources that differ
+from the tag's outside `packaging/` and `.github/`. A tag pushed before
+the workflow existed is built by pushing a branch `release-package/TAG`
+at such a commit; delete the branch afterwards.
+
+**Previews.** Without `OFE_RAKUPP_RELEASE`, the version is
+`0.0.0+git.` followed by the commit timestamp and short hash. A rebased or
+cherry-picked commit can sort out of order relative to the commits it
+replaces. Installing a preview over a real release is a Debian downgrade.
+The [preview workflow template](workflow-preview.yml) uploads the tested
+package, checksums and build information as an unpublished artifact for
+review. Copy the template to `.github/workflows/rakupp-package-preview.yml`
+to enable the build with a workflow-scoped GitHub credential.
 
 Build from a clean checkout. The build checks that the C engine tag in
 `sources.lock` matches `INSTALL`.
@@ -52,8 +65,8 @@ release being pinned. An upstream fix may land before a release includes it.
 
 The package carries the engine source commits in `sources.lock`, using the
 same manifest as OFE-Go's offline installer. The MINUIT pin includes the
-clean-target fix for fresh builds. The preview workflow
-checks installation, version, protocol, runtime path, a real fit, reinstall,
+clean-target fix for fresh builds. Both workflows
+check installation, version, protocol, runtime path, a real fit, reinstall,
 removal and purge. Plain removal keeps the private engine tree for a
 reinstall. Purge removes that tree, including its extension checkouts.
 Extension repositories stored elsewhere and each user's
