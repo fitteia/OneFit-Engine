@@ -494,7 +494,9 @@ C<--change-service>, which C<upgrade -d> adds when C<--ip> or C<--port> is
 given (an older C<onefite upgrade> always passes both, so they alone are
 no choice). If C<INSTALL> refuses or fails, C<upgrade -d> tries to start the
 unit again as it was, says whether it came back, and exits with an error. C<upgrade> without C<-d>
-restarts a background service (not systemd's) on its address and port. A
+restarts a background service on its address and port, checked before
+anything is installed or stopped; a service run by a systemd unit is
+restarted as that unit. A
 kept public address (C<*>, C<0.0.0.0>, ...) gets the C<--allow-public>
 1.3.0 requires, with a NOTICE saying so - also when the upgrade runs from
 1.2.x: its background service (C<onefite start-web-engine> of the engine
@@ -1368,6 +1370,27 @@ multi MAIN ('upgrade',
   # the running service, before INSTALL replaces things: its record, or for
   # one started by 1.2.x (no record) its command line's --ip/--port
   my %was = web-state() || old-web-engine();
+  # a recorded service run by a systemd unit (onefite.service starts it
+  # with this same command and record): the unit is restarted, never
+  # replaced by a second listener outside systemd (Codex, 17 Dec)
+  my $unit = service-unit-of(%was<pid>);
+  my $daemon = $systemd-daemon || $unit.defined;
+
+  # the background service's address, port and --allow-public - worked out
+  # and checked before anything is installed or stopped (Codex, 17 Dec: a
+  # refused public --ip left a stopped 1.2.x service down); with a unit,
+  # INSTALL -d checks its own
+  my $use-ip = $ip // %was<ip> // Str;
+  my $use-port = $port // %was<asked> // Int;
+  # a recorded public service had --allow-public (it is refused without)
+  %was<allow-public> = True if %was<ip> && !%was<old> && !is-loopback(%was<ip>);
+  my $public = $allow-public || (!$ip.defined && %was<allow-public>.so);
+  my $kept-public = !$daemon && !$ip.defined && %was<ip> && !is-loopback(%was<ip>) && !$public;
+  $public = True if $kept-public;
+  unless $daemon {
+      try check-bind($use-ip // '127.0.0.1', $public);
+      with $! { note "===> {.message.chomp}\n===> nothing was upgraded; the web service is left as it was"; exit 2 }
+  }
   # (list-units indents its lines: the /^onefite/ match this replaced never
   # found the unit, so it was never stopped)
   my $stopped = ($systemd-daemon && !$to-user
@@ -1395,18 +1418,17 @@ multi MAIN ('upgrade',
   # the service comes back as it was (Pedro, 17 Dec): the unit keeps its
   # own settings (INSTALL), a background service its recorded address and
   # port - a public one with the --allow-public 1.3.0 requires, said so
-  my $use-ip = $ip // %was<ip> // Str;
-  my $use-port = $port // %was<asked> // Int;
-  # a recorded public service had --allow-public (it is refused without)
-  %was<allow-public> = True if %was<ip> && !%was<old> && !is-loopback(%was<ip>);
-  my $public = $allow-public || (!$ip.defined && %was<allow-public>.so);
+  if $unit.defined && !$systemd-daemon {
+      note "===> NOTE: the web service runs under systemd ($unit): restarting the unit, with its own settings";
+      run('sudo', 'systemctl', 'restart', $unit);
+      exit 0;
+  }
   # a 1.2.x service (no record): service start would not find it
-  run 'kill', '-9', ~%was<pid> if %was<old> && !$systemd-daemon;
-  if !$ip.defined && %was<ip> && !is-loopback(%was<ip>) && !$public && !$systemd-daemon {
-      $public = True;
+  run 'kill', '-9', ~%was<pid> if %was<old> && !$daemon;
+  if $kept-public {
       note "===> NOTICE: kept the web service's address {%was<ip>} (public){ " and port $_" with $use-port }. Since 1.3.0 a public address needs --allow-public, so it was added. For this machine only: onefite-raku service start --ip=127.0.0.1";
   }
-  elsif !$systemd-daemon && !$ip.defined && %was<ip> {
+  elsif !$daemon && !$ip.defined && %was<ip> {
       note "===> NOTE: kept the web service's address {%was<ip>}{ ' (public, --allow-public)' if $public }{ " and port $_" with $use-port }";
   }
   MAIN('service','start', :systemd-daemon(all($systemd-daemon,!$to-user)),
@@ -1494,6 +1516,12 @@ multi MAIN ('service','start',
 	  	die "--ip: an address or host name only\n" unless $ip ~~ /^ <[A..Za..z0..9.:*\[\]-]>+ $/;
 	  	die "--allowed-hosts: host names only (letters, digits, '.', '-', ',')\n"
 	  	    unless $allowed-hosts ~~ /^ <[A..Za..z0..9.,-]>* $/;
+	  	# the running service belongs to a systemd unit: not replaced by a
+	  	# listener outside systemd
+	  	with service-unit-of(own-web-pid()) -> $u {
+	  	    note "===> the web service runs under systemd ($u): use onefite-raku service start -d (or sudo systemctl restart $u)";
+	  	    exit 1;
+	  	}
  	    say "stoping onefite service...";
 	    with own-web-pid() { run 'kill', '-9', ~$_ }
 	  	say "starting onefite service on $*HOME/public_html and go in the backgound";
@@ -1516,6 +1544,14 @@ multi MAIN ('service','PID') { with own-web-pid() { .say }; exit }
 #|(onefite web service stop by removing service process)
 multi MAIN ('stop-web-engine'){
       with own-web-pid() { run 'kill', '-9', ~$_ }
+}
+
+# The systemd unit a process runs under (from its cgroup: .../NAME.service),
+# Str when none or unknown.
+sub service-unit-of($pid --> Str) {
+	return Str unless $pid ~~ Int && $pid > 0;
+	my $cg = (try "/proc/$pid/cgroup".IO.slurp) // return Str;
+	$cg ~~ / ( <-[/\s]>+ '.service' ) \s* $ / ?? ~$0 !! Str
 }
 
 sub own-web-pid() {

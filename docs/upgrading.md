@@ -60,7 +60,10 @@ back, and exits with an error.
 
 A background web service (started by `onefite-raku service start`, not
 by systemd) is restarted by `upgrade` without `-d` on its address and
-port. One started by 1.2.x is recognised only as that version starts it:
+port; the address is checked before anything is installed or stopped. If
+the running service belongs to a systemd unit, `upgrade` restarts that
+unit with its own settings, and `service start` without `-d` refuses to
+replace it. One started by 1.2.x is recognised only as that version starts it:
 `onefite start-web-engine` of your user, running the `onefite` this
 upgrade replaces, in `~/public_html`, not under systemd. With two or more
 such services none is chosen: the upgrade lists them and they restart
