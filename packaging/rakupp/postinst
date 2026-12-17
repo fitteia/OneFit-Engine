@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+[ "${1:-}" = configure ] || exit 0
+root=/opt/onefite-rakupp
+export PATH="$root/bin:/usr/local/bin:$PATH"
+
+# The same operation handles an initial build and a package upgrade.
+# The shared engine builder owns staging and native-tree rollback.
+if ! "$root/bin/onefite-rakupp" doctor --ofe-path="$root" --install \
+    --sources="$root/share/engine-sources" --if-changed; then
+    printf '%s\n' 'onefite-rakupp: engine configuration failed. Fix the cause above, then run sudo dpkg --configure -a.' >&2
+    exit 1
+fi

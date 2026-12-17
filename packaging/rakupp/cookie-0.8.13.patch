@@ -1,0 +1,8 @@
+--- a/lib/Cro/HTTP/Cookie.rakumod
++++ b/lib/Cro/HTTP/Cookie.rakumod
+@@ -40 +40 @@
+-    my @same-site-opts = Cro::HTTP::Cookie::SameSite.enums.values;
++    my @same_site_opts = Cro::HTTP::Cookie::SameSite.enums.values;
+@@ -58 +58 @@
+-          token cookie-av:sym<samesite>  { :i 'SameSite=' @same-site-opts }
++          token cookie-av:sym<samesite>  { :i 'SameSite=' @same_site_opts }
