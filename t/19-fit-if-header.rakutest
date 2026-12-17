@@ -10,7 +10,7 @@ sub block(Str $line) {
 }
 sub read(Str $text) {
     my $*ERR = Capture.new;
-    my $b = Block.new.read($text);
+    my $b = DataBlock.new.read($text);
     ($b, $*ERR.lines.join);
 }
 

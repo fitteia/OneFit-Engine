@@ -85,7 +85,9 @@ EOB
 }
 
 
-class Code is export {
+# Not "Code": Rakupp 5.12 lets an exported class shadow the core type of
+# that name in other modules (OneFit::Condition's `has Code`, Cro).
+class CCode is export {
     has %!engine;
     has @!blocks;
     has $!path = '.';

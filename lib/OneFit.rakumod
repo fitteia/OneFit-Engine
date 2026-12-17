@@ -292,7 +292,7 @@ class Engine is export {
 			    my $tag = $<tag>.Str;
 		    	if $All {
 					try {
-						take Block.new.read( '# DATA ' ~ $chunk,:quiet($quiet), :ssz(%!engine<SymbSize>) ).No($i++).path($!path);
+						take DataBlock.new.read( '# DATA ' ~ $chunk,:quiet($quiet), :ssz(%!engine<SymbSize>) ).No($i++).path($!path);
 						CATCH {
 							default {
 								die "Error reading block" ~.Str;
@@ -308,13 +308,13 @@ class Engine is export {
 						$selector eq $tag || ($range.defined && $ordinal >= $range[0] && $ordinal <= $range[1])
 					}) {
 						if $fit.defined {
-							take Block.new.No($i++).read('# DATA ' ~ $chunk, :fit, :quiet($quiet), :ssz(%!engine<SymbSize>) ).path($!path);
+							take DataBlock.new.No($i++).read('# DATA ' ~ $chunk, :fit, :quiet($quiet), :ssz(%!engine<SymbSize>) ).path($!path);
 						}
 						if $plot.defined {
-							take Block.new.No($i++).read('# DATA ' ~ $chunk, :plot, :quiet($quiet), :ssz(%!engine<SymbSize>) ).path($!path);
+							take DataBlock.new.No($i++).read('# DATA ' ~ $chunk, :plot, :quiet($quiet), :ssz(%!engine<SymbSize>) ).path($!path);
 						}
 						if none($fit,$plot) {
-							take Block.new.No($i++).read('# DATA ' ~ $chunk, :quiet($quiet), :ssz(%!engine<SymbSize>) ).path($!path);
+							take DataBlock.new.No($i++).read('# DATA ' ~ $chunk, :quiet($quiet), :ssz(%!engine<SymbSize>) ).path($!path);
 			    			}
 					}
 					else {
@@ -390,7 +390,7 @@ class Engine is export {
     }
 
     method code (Bool :w(:write($w)), Bool :c(:compile($c)), Bool :$quiet) {
-	my $code = Code.new.path($!path);
+	my $code = CCode.new.path($!path);
 	$code.cwrite(%!engine,@!blocks,@!Functions) if $w;
 	$code.compile(:quiet($quiet)) if $c;
 	%!engine<compile-log> = "$!path/compile.log".IO.slurp;
@@ -829,7 +829,7 @@ EOT
 			#for (1 .. @!blocks.elems).race {
 			#	shell "cd $!path; mv fit-residues-{$_}.res-tmp fit-residues-{$_}.res" ;
 			#}
-			# every block has its own count (Block.npts-removed); this is the total
+			# every block has its own count (DataBlock.npts-removed); this is the total
 			$npts-removed = @!blocks.map(*.npts-removed).sum;
 	     	
 			@!blocks.race.map( { .export(:plot) });

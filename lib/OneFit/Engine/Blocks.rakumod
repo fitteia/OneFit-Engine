@@ -28,7 +28,9 @@ sub axis-data-range (@v, $axis) is export {
 	@pos ?? (@pos.min, @pos.max) !! (@v.min, @v.max)
 }
 
-class Block is export {
+# Not "Block": Rakupp 5.12 lets an exported class shadow the core type of
+# that name in other modules (Cro's `~~ Block` then fails).
+class DataBlock is export {
     has $!No=0;
     has $!T;
     has $!Tag;

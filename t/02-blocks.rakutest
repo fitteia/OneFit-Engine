@@ -63,7 +63,7 @@ subtest 'grids', {
     # x axis's, after the x line had been read)
     my $txt = "# DATA = x\n# XAXIS t Normal 0 1 0.2 1 decimal 1 time\n# YAXIS M Normal 0 1 0.2 1 decimal 1 signal\n1 2 0.1\n";
     for (Map.new, "off off"), (%(:xgrid), "on off"), (%(:ygrid), "off on"), (%(:xgrid, :ygrid), "on on") -> (%o, $want) {
-        my $g = OneFit::Engine::Blocks::Block.new.read($txt, |%o, :quiet).Graph;
+        my $g = OneFit::Engine::Blocks::DataBlock.new.read($txt, |%o, :quiet).Graph;
         is "{$g.Xaxis.h<grid>} {$g.Yaxis.h<grid>}", $want, "grids with {%o.keys.sort.join(',') || 'no option'}: x and y $want";
     }
 }

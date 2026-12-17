@@ -1034,8 +1034,7 @@ multi MAIN('inverse-laplace',
     my $version = from-json("{ ofe-path() }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
         :$min-time, :$max-time, :$bins, baseline => ?$baseline, :$recovery, :$weights, :$penalty, :$lambda, :$version,
-        # a plain hash (Rakupp makes %( |..., ... ) a List)
-        upen-betas => do { my %b; %b<beta0> = $_ with $upen-beta0; %b<betaP> = $_ with $upen-betap; %b<betaC> = $_ with $upen-betac; %b },
+        upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
         plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
                    autox => $autox || $autoxy, autoy => $autoy || $autoxy,
                    errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num, :$symbol-size,
@@ -1396,7 +1395,8 @@ sub create-web-request-directory(
 	--> IO::Path:D
 ) {
 	for ^$attempts {
-		my $directory = $parent.add("onefite-" ~ (^2**64).rand.Int.base(36));
+		# (2**64).rand, not (^2**64).rand: Rakupp 5.12 makes ^N infinite from 2**63 on
+		my $directory = $parent.add("onefite-" ~ (2**64).rand.Int.base(36));
 		my $created = try { mkdir($directory); True };
 		return $directory if $created;
 		next if $directory.e;
@@ -2572,7 +2572,9 @@ sub update-from-input-options($function is copy, %options, :$quiet = False ) {
 # A compiled onefite-rakupp is itself the whole program: it runs as
 # EXECUTABLE ARGS, without the raku + script of a source install.
 sub compiled-program() {
-	state $compiled = $*RAKU.compiler.name.lc ne 'rakudo' || !$*PROGRAM-NAME.IO.f;
+	# a bundle's program is the executable itself; the Rakudo or Rakupp
+	# interpreter runs a script that is another file
+	state $compiled = $*PROGRAM-NAME.IO.resolve.Str eq $*EXECUTABLE.IO.resolve.Str;
 	$compiled
 }
 sub self-command() {

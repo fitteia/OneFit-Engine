@@ -656,7 +656,7 @@ sub write-plots(%engine, @grid, Int:D $selected, @blocks, %opt --> List) {
             unless $chunk ~~ / '#' \s* DATA /;
         my $k = %pb<position>;
         try {
-            my $gb = Block.new.No($k).read($chunk, :quiet, :ssz(%engine<SymbSize>)).path(~$dir);
+            my $gb = DataBlock.new.No($k).read($chunk, :quiet, :ssz(%engine<SymbSize>)).path(~$dir);
             $gb.Graph.path(~$dir);
             my %limits = <Xmin Xmax Ymin Ymax>.map: -> $key {
                 my $v = %own{$key}[$k];
@@ -815,16 +815,15 @@ sub write-profile($gb, %b, @grid, IO::Path $dir) {
     $graph.Xaxis = $x;
     $graph.Yaxis = $y;
     $graph.gph = $base;
-    # a plain copy (Rakupp makes %( |hash, ... ) a List, not a Hash)
-    my %curve = $graph.Curves[0];
-    %curve<errorbars> = 'off';
-    $graph.Curves = (%curve,);
+    # splice, not assignment: Rakupp 5.12 stores a List, not the Array,
+    # when an array attribute is assigned through a method (Block's Graph)
+    $graph.Curves.splice(0, *, $(%( |$graph.Curves[0], errorbars => 'off' )));
     $dir.add($base).spurt: "#relaxation-time profile\n" ~
         (^@grid).map({ sprintf("%.10g %e\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
     my $data = plot-points($dir, (^@grid).map({ sprintf("%.10g %.10g 0\n", @grid[$_], %b<densityPerDecade>[$_]) }).join);
     LEAVE {
         $dir.add($data).unlink if $data.defined;
-        $graph.Xaxis = $gx; $graph.Yaxis = $gy; $graph.gph = $gph; $graph.Curves = @curves;
+        $graph.Xaxis = $gx; $graph.Yaxis = $gy; $graph.gph = $gph; $graph.Curves.splice(0, *, @curves);
     }
     my $decay-par = $dir.add("fit$id.agr-par").slurp;
     $gb.write-agr(:path(~$dir));
@@ -1048,7 +1047,7 @@ sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $h
     my $base = 0.08e0 * ($peak + $dy * ($n - 1));
     my $dx = $perspective ?? 0.25e0 * log10($hi / $lo) / ($n - 1) !! 0e0;
     my &shift = -> $i { 10e0 ** ($dx * $i) };
-    my $gb = Block.new.No(0).read("# DATA \n# TAG = stack\n1 1\n2 2\n3 3\n", :quiet);
+    my $gb = DataBlock.new.No(0).read("# DATA \n# TAG = stack\n1 1\n2 2\n3 3\n", :quiet);
     my $label = 'relaxation time';
     $label ~= " ({ $unit.subst('µ', '\xm\f{}', :g) })" if $unit.chars;
     my $x = copy-axis($gb.Graph.Xaxis, 'XAXIS');
@@ -1064,10 +1063,9 @@ sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $h
     $y.h<min> = 0;
     $gb.Graph.Xaxis = $x;
     $gb.Graph.Yaxis = $y;
-    # a plain copy (Rakupp makes %( |hash, ... ) a List, not a Hash)
-    my %curve = $gb.Graph.Curves[0];
-    %curve<errorbars> = 'off';
-    $gb.Graph.Curves = (%curve,);
+    # splice, not assignment: Rakupp 5.12 stores a List, not the Array,
+    # when an array attribute is assigned through a method (Block's Graph)
+    $gb.Graph.Curves.splice(0, *, $(%( |$gb.Graph.Curves[0], errorbars => 'off' )));
     # write-agr writes fit1.agr-par: into a folder of its own, never over a
     # block's
     my $tmp = $dir.add(".inverse-laplace-stack-{ $*PID }-{ (^1_000_000_000).pick }");

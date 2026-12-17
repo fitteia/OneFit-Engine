@@ -18,7 +18,7 @@ for (
     %case<T> = "N";
     %case<AuxDeclar> = "double probe()";
     %case<AuxCode> = 'double probe(double x) { return x; }';
-    Code.new.path($dir.Str).cwrite(%case, [HeaderBlock.new], []);
+    CCode.new.path($dir.Str).cwrite(%case, [HeaderBlock.new], []);
     my $head = $dir.add('ndata.h').slurp;
     my $size = @expected[2].split(',').elems;
     is $head.substr(0, $head.index('#define N_')),

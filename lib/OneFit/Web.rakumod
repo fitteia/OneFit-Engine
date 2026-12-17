@@ -123,11 +123,7 @@ HTML
 	}	
 	
 	post -> 'help' {
-            # the fields taken from the body here, not by a signature pattern:
-            # Rakupp's Cro cannot match those (request-body answered 500)
-            request-body -> $body {
-                my %rest = $body.Capture.hash;
-                my $model = %rest<model>:delete;
+            request-body -> (:$model, *%rest) {
 	    	$log-fh.say("{ DateTime.now }: ({ request.connection.peer-host }) help");
 			$log-fh.flush;
 	    	if so %rest.kv {
@@ -154,11 +150,7 @@ HTML
 	}
 	
 	post -> 'fit',*@args {
-            # the fields taken from the body here, not by a signature pattern:
-            # Rakupp's Cro cannot match those (request-body answered 500)
-            request-body -> $body {
-                my %rest = $body.Capture.hash;
-                my $file = %rest<file>:delete;
+            request-body -> (:$file,*%rest) {
 		CATCH { when X::OFE::BadRequest { bad-request 'text/plain', .message } }
 	        my $username = "";
 	        my $time = now;
@@ -318,11 +310,7 @@ HTML
 	    }
 	 }
 	post -> 'plot' {
-	    # the fields taken from the body here, not by a signature pattern:
-	    # Rakupp's Cro cannot match those (request-body answered 500)
-	    request-body -> $body {
-	        my %rest = $body.Capture.hash;
-	        my $file = %rest<file>:delete;
+	    request-body -> (:$file, *%rest) {
 		CATCH { when X::OFE::BadRequest { bad-request 'text/plain', .message } }
 		my $time = now;
 		my $filename = upload-name($file.filename);
@@ -360,11 +348,7 @@ HTML
 	    }
 	}
 	 post -> 'convert' {
-            # the fields taken from the body here, not by a signature pattern:
-            # Rakupp's Cro cannot match those (request-body answered 500)
-            request-body -> $body {
-                my %rest = $body.Capture.hash;
-                my $file = %rest<file>:delete;
+            request-body -> (:$file, *%rest) {
 		CATCH { when X::OFE::BadRequest { bad-request 'text/plain', .message } }
 		my $filename = upload-name($file.filename);
 		my $file-content = $file.body-blob;

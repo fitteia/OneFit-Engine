@@ -16,7 +16,7 @@ LEAVE { run 'rm', '-rf', '--', ~$w if $w.d }
 $w.mkdir;
 
 sub block(Int $no, Str $data) {
-    Block.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
+    DataBlock.new.No($no).read($data, :fit, :quiet, :ssz(1.0)).path(~$w)
 }
 
 plan 37;
