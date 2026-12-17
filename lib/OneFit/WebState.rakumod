@@ -78,9 +78,11 @@ our sub write-web-state(Str :$ip!, Int :$port!, Int :$asked!) is export {
 sub process-identity(Int:D $pid --> Str) {
     my %env = %*ENV;
     %env<LC_ALL> = 'C';
-    my $p = run('ps', '-ww', '-p', ~$pid, '-o', 'lstart=', '-o', 'command=',
-        :out, :err, :%env);
-    my $stamp = $p.out.slurp(:close).trim;
-    $p.err.close;
-    $p.exitcode == 0 ?? $stamp !! ''
+    (try {
+        my $p = run('ps', '-ww', '-p', ~$pid, '-o', 'lstart=', '-o', 'command=',
+            :out, :err, :%env);
+        my $stamp = $p.out.slurp(:close).trim;
+        my $ = $p.err.slurp(:close);
+        $p.exitcode == 0 ?? $stamp !! ''
+    }) // ''
 }

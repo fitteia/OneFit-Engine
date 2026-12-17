@@ -8,7 +8,7 @@ use JSON::Fast;
 # taken one moves up one at a time, never onto OFE-GUI's 8143, with an
 # explicit warning. Ports are held here with listening sockets.
 
-plan 15;
+plan 16;
 
 my $ip = '127.0.0.1';
 # a free block of ports to work in, away from 8142/8143
@@ -65,3 +65,6 @@ my %stale = web-state();
 %stale<process> = 'a different process identity';
 web-state-file().IO.spurt: to-json(%stale);
 nok web-state()<pid>, 'a stale record does not identify a live PID';
+%stale<pid> = 2_147_483_647;
+web-state-file().IO.spurt: to-json(%stale);
+nok web-state()<pid>, 'a departed process leaves no reported PID';
