@@ -346,8 +346,14 @@ if $probe.exitcode == 0 {
     nok $one.add('profiles-stack').e, 'stack: not drawn for one profile';
     # a redraw that fails keeps the earlier plots (Codex audit 2026-12-15: a
     # plot-go passing the version check but failing to draw left none), as
-    # OFE-Go's TestInverseLaplaceFailedRedrawKeepsPlots
-    {
+    # OFE-Go's TestInverseLaplaceFailedRedrawKeepsPlots. A package launcher
+    # (a script) puts the package's own plot-go first on PATH, so the stub
+    # below would never run: test the binary behind it instead.
+    my $launcher = %*ENV<ONEFITE_TEST_BIN> && (try %*ENV<ONEFITE_TEST_BIN>.IO.open(:bin).read(2).decode('latin-1')) eq '#!';
+    if $launcher {
+        skip "ONEFITE_TEST_BIN is a launcher script (its own plot-go first): point it at the binary for this test";
+    }
+    else {
         my $kept = $sd.add('kept');
         solve('--min-time=1e-4', "--plot-dir=$kept", $in.Str);
         my %before = $kept.dir.map({ .basename => .slurp(:bin).list.join(',') });

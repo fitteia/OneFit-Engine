@@ -246,6 +246,7 @@ onefite log -f 2 --ro=1
 
 =begin code :lang<bash>
 onefite doctor [--ofe-path=DIR]
+onefite doctor --relink [--alias=NAME[,NAME...]]
 onefite doctor --install [--sources=DIR] [--if-changed] [--keep-minuit]
                [--minuit=COUNT|--minuit-max-params=COUNT]
                [--extension=SPEC ...] [--no-default-extensions]
@@ -277,6 +278,17 @@ F<libminuit.a> while minuit's checkout is unchanged. Without C<--minuit> the
 limit already installed is kept (1000 for a first install). The extension
 options are C<INSTALL>'s. The other options need C<--install> (else exit
 2).
+
+C<--relink> restores this install's command links without building anything,
+then checks: for a source install to the site, F</usr/local/bin/onefite-raku>,
+F</usr/local/bin/onefite> while it is missing or already leads to a Raku
+launcher (the engine installed first keeps the plain name; OFE-Go's is left
+alone), and each C<--alias> name; for an install to one user, F<onefite> in its
+own F<bin>. A missing link is made and a link of this install's that leads
+elsewhere is corrected; a file, or a link that is not this engine's, is
+reported and never replaced. It uses C<sudo> only when something has to change
+in a folder it cannot write. A package's commands are the package's, so
+C<--relink> changes nothing there.
 
 =head2 path
 
@@ -1207,6 +1219,8 @@ multi MAIN ('path',
 #|(onefite doctor: check what fits need; --install (re)builds the engine first)
 multi MAIN ('doctor',
 	Bool :$install = False, #= build minuit, onefite-c-code and the extensions into the engine root, then check
+	Bool :$relink = False, #= restore this install's command links (onefite-raku, onefite while it is this engine's), without building
+	Str  :$alias, #= with --relink: also link this name (or names: comma-separated)
 	Int  :$minuit-max-params, #= with --install: MINUIT's parameter limit (else the installed one, or 1000)
 	Int  :$minuit, #= with --install: the same as --minuit-max-params (INSTALL's name)
 	Bool :$keep-minuit = False, #= with --install: keep an installed libminuit.a while minuit's checkout is unchanged
@@ -1220,6 +1234,10 @@ multi MAIN ('doctor',
 	my %given = :$minuit-max-params, :$minuit, :$keep-minuit, :$sources, :$if-changed,
 		:$extension, no-default-extensions => ($default-extensions.defined && !$default-extensions),
 		:$enable-extensions, :$extensions-ref;
+	if $alias.defined && !$relink {
+		note "onefite: doctor --alias needs --relink";
+		exit 2;
+	}
 	unless $install {
 		with %given.grep({ .value }).map(*.key).sort.head {
 			note "onefite: doctor --$_ needs --install";
@@ -1233,6 +1251,11 @@ multi MAIN ('doctor',
 			sources => ($sources // ''), :$if-changed, extension => ($extension // ()).list.map(~*).Array,
 			no-default-extensions => ($default-extensions.defined && !$default-extensions),
 			enable-extensions => $enable, extensions-ref => ($extensions-ref // 'main'));
+		CATCH { when .^name eq 'OneFit::DoctorInstall::X::OFE::DoctorInstall' { note "onefite: { .message }"; exit 1 } }
+	}
+	if $relink {
+		require OneFit::DoctorInstall <&doctor-relink>;
+		doctor-relink(alias => ($alias // ''));
 		CATCH { when .^name eq 'OneFit::DoctorInstall::X::OFE::DoctorInstall' { note "onefite: { .message }"; exit 1 } }
 	}
 	my $meta = "{ ofe-path() }/META6.json".IO;

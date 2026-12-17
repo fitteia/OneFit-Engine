@@ -130,6 +130,7 @@ t/3/test3.sav
 t/36-ofe-path.rakutest
 t/37-doctor.rakutest
 t/38-doctor-install.rakutest
+t/39-doctor-relink.rakutest
 t/4/fitenv.stp
 t/4/test4.sav
 t/5/fitenv1.stp

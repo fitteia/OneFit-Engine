@@ -1,0 +1,109 @@
+use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
+
+# INSTALL puts the install path here; otherwise use this checkout.
+our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use nqp;
+
+# onefite doctor --relink: this install's command links, INSTALL's rules - a
+# missing link made, one of ours leading elsewhere corrected, anything not
+# ours reported and left alone. A fake launcher and a temporary folder stand
+# in for zef's launcher and /usr/local/bin (ONEFITE_LAUNCHER,
+# ONEFITE_LINK_DIR), so nothing outside the test folder is touched.
+
+plan 19;
+
+my $tmp = "/tmp/OneFit-Engine-test-relink-$*PID".IO;
+$tmp.mkdir;
+END { run 'rm', '-rf', ~$tmp if $tmp.d }
+
+my $launcher = $tmp.add('site/bin/onefite');
+$launcher.parent.mkdir;
+$launcher.spurt: "#!/usr/bin/env rakudo\n# zef's launcher stand-in\n";
+my $old-raku = $tmp.add('old/bin/onefite');
+$old-raku.parent.mkdir;
+$old-raku.spurt: "#!/usr/bin/env rakudo\n# an older Raku install\n";
+my $go = $tmp.add('opt/onefite-go/bin/onefite');
+$go.parent.mkdir;
+$go.spurt: "\x7fELF go binary stand-in\n";
+
+my $links = $tmp.add('usr-local-bin');
+$links.mkdir;
+sub target(Str $name) { my $l = $links.add($name); $l.l ?? nqp::readlink(~$l) !! ($l.e ?? 'FILE' !! '') }
+
+sub relink(*@a, :$package) {
+    my %e = %*ENV;
+    %e<OFE_PATH>:delete;
+    %e<ONEFITE_LAUNCHER> = ~$launcher;
+    %e<ONEFITE_LINK_DIR> = ~$links;
+    my $root = $package ?? $tmp.add('pkg') !! OFE-PATH.IO;
+    my $p = run |onefite-cmd(), 'doctor', '--relink', "--ofe-path=$root", |@a, :out, :err, env => %e;
+    $p.out.slurp(:close);
+    my $err = $p.err.slurp(:close);
+    ($p.exitcode, $err)
+}
+
+# ---- a fresh machine
+my ($c1, $e1) = relink();
+is target('onefite-raku'), ~$launcher, 'onefite-raku linked to the launcher' or diag $e1;
+is target('onefite'), ~$launcher, 'onefite linked too (none was there)';
+like $e1, / 'linked ' .* 'onefite-raku' /, '... and says so';
+
+# ---- nothing to change: nothing changes
+my $before = $links.dir.map({ .basename => target(.basename) }).sort.List;
+my ($c2, $e2) = relink();
+is-deeply $links.dir.map({ .basename => target(.basename) }).sort.List, $before, 'a second run changes nothing';
+nok $e2 ~~ / 'linked' /, '... and links nothing';
+
+# ---- OFE-Go installed first: it keeps the plain name
+.unlink for $links.dir;
+$go.symlink($links.add('onefite'));
+my ($c3, $e3) = relink();
+is target('onefite'), ~$go, 'onefite leading to OFE-Go: kept';
+like $e3, / 'keeping ' .* 'not this engine' /, '... and reported';
+is target('onefite-raku'), ~$launcher, '... onefite-raku linked all the same';
+
+# ---- ours, leading elsewhere: corrected
+.unlink for $links.dir;
+$old-raku.symlink($links.add('onefite-raku'));
+$old-raku.symlink($links.add('onefite'));
+relink();
+is target('onefite-raku'), ~$launcher, 'onefite-raku leading to an older Raku install: corrected';
+is target('onefite'), ~$launcher, 'onefite leading to a Raku launcher: corrected';
+
+# ---- a dead link of ours: corrected
+.unlink for $links.dir;
+$tmp.add('gone/onefite').symlink($links.add('onefite'));
+relink();
+is target('onefite'), ~$launcher, 'a dead onefite link: corrected';
+
+# ---- a real file is never replaced
+.unlink for $links.dir;
+$links.add('onefite-raku').spurt: "someone's own\n";
+my ($c4, $e4) = relink();
+is $links.add('onefite-raku').slurp, "someone's own\n", 'a file named onefite-raku: left alone';
+like $e4, / 'WARNING' .* 'not a link' /, '... with a warning';
+
+# ---- --alias
+.unlink for $links.dir;
+$go.symlink($links.add('ofego'));
+my ($c5, $e5) = relink('--alias=ofe,ofego');
+is target('ofe'), ~$launcher, '--alias: the name linked to the launcher';
+is target('ofego'), ~$go, '--alias: a name leading to OFE-Go is kept';
+my ($c6, $e6) = relink('--alias=../evil');
+ok $c6 == 1 && $e6.contains('not a command name'), '--alias with a path: refused' or diag $e6;
+
+# ---- a package: dpkg's commands, nothing linked
+my $pkg = $tmp.add('pkg');
+$pkg.add('etc').mkdir;
+$pkg.add('etc/package-layout').spurt: '';
+.unlink for $links.dir;
+my ($c7, $e7) = relink(:package);
+ok $e7.contains('nothing to link') && !$links.dir.elems, 'a package: nothing linked, and says why' or diag $e7;
+my ($c8, $e8) = relink('--alias=x', :package);
+ok $c8 == 1 && $e8.contains("package's"), 'a package with --alias: refused' or diag $e8;
+
+# ---- the option needs --relink
+my $p = run |onefite-cmd(), 'doctor', '--alias=x', :out, :err;
+my $err = $p.err.slurp(:close); $p.out.slurp(:close);
+ok $p.exitcode == 2 && $err.contains('--alias needs --relink'), '--alias without --relink: exit 2' or diag $err;
