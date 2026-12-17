@@ -137,16 +137,20 @@ multi MAIN (
 	die "--ip=$ip is not loopback: add --allow-public (anyone who reaches the web service can run fits) or use --ip=127.0.0.1\n"
 	    if $writes-unit && !$allow-public && !loopback-ip($ip);
 
-	# a background service from before 1.3.0 (public, no --allow-public):
-	# that version's upgrade restarts it with --ip=0.0.0.0 and no
-	# --allow-public, so start-web-engine lets that restart through once
-	# (keep-public-marker in bin/onefite)
-	with ($writes-unit ?? Nil !! old-public-service()) -> %old {   # a unit keeps its own (above)
+	# a background service from before 1.3.0: that version's upgrade
+	# restarts it with its defaults --ip=0.0.0.0 --port=8142 (a public
+	# address 1.3.0 refuses without --allow-public), so start-web-engine
+	# gives that restart the old address and port back, once
+	# (keep-public-marker in bin/onefite) - public or loopback alike
+	with ($writes-unit ?? Nil !! old-service()) -> %old {   # a unit keeps its own (above)
+		my $public = !loopback-ip(%old<ip>);
 		"$*CWD/../log".IO.mkdir;
 		"$*CWD/../log/web-service-keep-public.json".IO.spurt: '{"ip": "' ~ %old<ip> ~ '", "port": ' ~ %old<asked> ~ ', "time": ' ~ time ~ "}\n";
-		@service-notes.push: "NOTICE: your web service from before 1.3.0 listens on public address {%old<ip>} port {%old<asked>}. "
-		  ~ "It is restarted as it was, now with the --allow-public 1.3.0 requires. "
-		  ~ "For this machine only: onefite-raku service start --ip=127.0.0.1";
+		@service-notes.push: $public
+		  ?? "NOTICE: your web service from before 1.3.0 listens on public address {%old<ip>} port {%old<asked>}. "
+		     ~ "It is restarted as it was, now with the --allow-public 1.3.0 requires. "
+		     ~ "For this machine only: onefite-raku service start --ip=127.0.0.1"
+		  !! "NOTE: your web service from before 1.3.0 on {%old<ip>} port {%old<asked>} is restarted as it was";
 	}
 	note "===> $_" for @service-notes[$printed..*];
 	$*ERR.flush;
@@ -893,11 +897,8 @@ sub legacy-web-services(--> List) {
 	}).List
 }
 
-# A 1.2.x service listening public without --allow-public (1.3.0 refuses
-# that): ip and port, else Nil.
-sub old-public-service() {
-	legacy-web-services().first({ !.<allow-public> && !loopback-ip(.<ip>) }) // Nil
-}
+# A 1.2.x background service (ip, asked port), else Nil.
+sub old-service() { legacy-web-services().head // Nil }
 
 sub loopback-ip(Str $ip --> Bool) {
     my $h = $ip.lc.subst(/^ '[' | ']' $/, '', :g);
