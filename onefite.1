@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-17" "OneFit-Engine 1.3.0-pre1" "OneFit-Engine Manual"
-.\" source: b377b9e1b5f1a4da
+.\" source: 00ec9651fdf7dc17
 
 
 
@@ -364,7 +364,7 @@ onefite upgrade|update [\-u|\-\-to\-user] [\-c|\-\-compile] [\-d|\-\-systemd\-da
 .P
 Update the current checkout (git stash && git pull, unless \-\-no\-git) and invoke INSTALL with the corresponding options, then restart the service\&. \-\-minuit defaults to whatever the currently\-built MINUIT already supports (the limit recorded in \fIetc/engine\&.json\fR, or for an engine installed before that, its compiled\-in \fId506cm\&.inc\fR) rather than a fixed number\&. Git update, compilation, and package update are enabled by default\&. Boolean options can be negated with \-\-no\-NAME or \-\-/NAME\&. Extensions (extra model functions, built by onefite\-c\-code's make extensions) are fetched and built too: the default extension (public Florence) unless \-\-/default\-extensions, plus each \-\-extension given as NAME (from the registry) or NAME=URL[@REF]; see \fIdocs/installation\&.md\fR\&.
 
-An upgrade keeps the source install's service as it was\&. INSTALL \-d over an existing \fIonefite\&.service\fR keeps its address, port and \-\-allow\-public; it writes \-\-ip/\-\-port into it only with \-\-change\-service, which upgrade \-d adds when \-\-ip or \-\-port is given (an older onefite upgrade always passes both, so they alone are no choice)\&. upgrade without \-d restarts a background service on its address and port\&. A kept public address (*, 0\&.0\&.0\&.0, \&.\&.\&.) gets the \-\-allow\-public 1\&.3\&.0 requires, with a NOTICE saying so \- also when the upgrade runs from 1\&.2\&.x\&. A fresh install, with no earlier unit, gets 127\&.0\&.0\&.1:8142 and a NOTE about that default; a public \-\-ip chosen there or with \-\-change\-service needs \-\-allow\-public\&.
+An upgrade keeps the source install's service as it was\&. INSTALL \-d over an existing \fIonefite\&.service\fR keeps its address, port and \-\-allow\-public; it writes \-\-ip/\-\-port into it only with \-\-change\-service, which upgrade \-d adds when \-\-ip or \-\-port is given (an older onefite upgrade always passes both, so they alone are no choice)\&. If INSTALL refuses or fails, upgrade \-d starts the unit again as it was and exits with an error\&. upgrade without \-d restarts a background service (not systemd's) on its address and port\&. A kept public address (*, 0\&.0\&.0\&.0, \&.\&.\&.) gets the \-\-allow\-public 1\&.3\&.0 requires, with a NOTICE saying so \- also when the upgrade runs from 1\&.2\&.x: its background service (onefite start\-web\-engine in \fI~/public_html\fR) is restarted by 1\&.2\&.x's own upgrade on its old address and port, once, within an hour of INSTALL\&. A fresh install, with no earlier unit, gets 127\&.0\&.0\&.1:8142 and a NOTE about that default; a public \-\-ip chosen there or with \-\-change\-service needs \-\-allow\-public\&.
 
 .RS 4m
 .EX
@@ -1382,12 +1382,12 @@ sub MAIN (
 	"upgrade", 
 	Bool :apt(:apt\-get(:$dpkg)) = Bool::True, # run apt update/upgrade
 	Bool :c(:$compile) = Bool::True, # compile before install
-	Bool :d(:$systemd\-daemon) = Bool::False, # rewrite onefite\&.service (it keeps its \-\-ip, \-\-port and \-\-allow\-public unless given)
+	Bool :d(:$systemd\-daemon) = Bool::False, # systemd: rewrite onefite\&.service, keeping its \-\-ip, \-\-port and \-\-allow\-public unless \-\-ip/\-\-port are given
 	Bool :$cernlib = Bool::False, # install cern lib instead of just minuit\&.a from src
 	Bool :$docker = Bool::False, # subset of options for a MacOS colima/docker install
 	Bool :$git = Bool::True, # By default it runs git to pull the package for remote repository
-	Str :$ip, # the service's IP: kept from the running service unless given (loopback unless \-\-allow\-public)
-	Bool :$allow\-public = Bool::False, # let the service listen on a non\-loopback IP
+	Str :$ip, # the service's IP; unless given, \-d keeps onefite\&.service's, without \-d the background service's (a non\-loopback one you give needs \-\-allow\-public)
+	Bool :$allow\-public = Bool::False, # let the service listen on a non\-loopback IP you give (a kept public one gets it, with a NOTICE)
 	Str :m(:merge\-from(:merge\-with(:$merge\-site))) = "", # merge remote onefite main/dev branches with local branch
 	Bool :$macos = Bool::False, # subset of options for a MacOS native install with brew
 	Int :$minuit is copy, # onefite web service port
@@ -1396,7 +1396,7 @@ sub MAIN (
 	Bool :$default\-extensions = Bool::True, # install the default extension (public Florence); \-\-/default\-extensions to skip
 	Str :$extensions\-ref = "main", # default git ref for extensions
 	Str :$extensions\-transport = "", # reach registry repositories over https (default), http or ssh
-	Int :p(:$port), # the service's port: kept from the running service unless given
+	Int :p(:$port), # the service's port; unless given, \-d keeps onefite\&.service's, without \-d the background service's
 	Int :$shell\-port = 8100, # shellinabox port
 	Bool :$shell = Bool::False, # install shellinabox
 	Bool :$test = Bool::False, # perform tests
@@ -1422,7 +1422,7 @@ compile before install
 .SS class Bool :d(:$systemd-daemon) = Bool::False
 
 .PP
-rewrite onefite\&.service (it keeps its \-\-ip, \-\-port and \-\-allow\-public unless given)
+systemd: rewrite onefite\&.service, keeping its \-\-ip, \-\-port and \-\-allow\-public unless \-\-ip/\-\-port are given
 
 .SS class Bool :$cernlib = Bool::False
 
@@ -1442,12 +1442,12 @@ By default it runs git to pull the package for remote repository
 .SS class Str :$ip
 
 .PP
-the service's IP: kept from the running service unless given (loopback unless \-\-allow\-public)
+the service's IP; unless given, \-d keeps onefite\&.service's, without \-d the background service's (a non\-loopback one you give needs \-\-allow\-public)
 
 .SS class Bool :$allow-public = Bool::False
 
 .PP
-let the service listen on a non\-loopback IP
+let the service listen on a non\-loopback IP you give (a kept public one gets it, with a NOTICE)
 
 .SS class Str :m(:merge-from(:merge-with(:$merge-site))) = ""
 
@@ -1492,7 +1492,7 @@ reach registry repositories over https (default), http or ssh
 .SS class Int :p(:$port)
 
 .PP
-the service's port: kept from the running service unless given
+the service's port; unless given, \-d keeps onefite\&.service's, without \-d the background service's
 
 .SS class Int :$shell-port = 8100
 
@@ -1685,7 +1685,7 @@ move\-aside renames $path to NAME\&.<its modification date\-time>\&.EXT (then \-
 sub MAIN (
 	"start\-web\-engine", 
 	Str :$ip is copy, # listen on IP (default 127\&.0\&.0\&.1; loopback unless \-\-allow\-public)
-	:p(:$port) = 8142, # onefite web service port
+	Int :p(:$port) is copy = 8142, # onefite web service port
 	Bool :$allow\-public is copy = Bool::False, # allow a non\-loopback IP (anyone who reaches it can run fits)
 	Str :$allowed\-hosts = "", # comma\-separated extra host names browsers may use (IP addresses, localhost and this machine's name always work)
 )
@@ -1700,7 +1700,7 @@ onefite web engine
 .PP
 listen on IP (default 127\&.0\&.0\&.1; loopback unless \-\-allow\-public)
 
-.SS class :p(:$port) = 8142
+.SS class Int :p(:$port) is copy = 8142
 
 .PP
 onefite web service port

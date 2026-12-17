@@ -153,10 +153,14 @@ running in Docker and behaves as if `--docker` were passed, which sets
 -b, --bindir=DIR           choose the binary installation directory
 --minuit=COUNT             maximum MINUIT internal parameter count (default 1000;
                            MNE is twice this value)
--d, --systemd-daemon       install and enable a systemd unit
---ip=ADDRESS               service bind address in the generated unit (default 127.0.0.1)
---port=PORT                service port (default 8142)
---allow-public             permit a non-loopback service address
+-d, --systemd-daemon       install and enable a systemd unit; an existing
+                           onefite.service keeps its address, port and
+                           --allow-public
+--ip=ADDRESS               service bind address for a new unit (default 127.0.0.1)
+--port=PORT                service port for a new unit (default 8142)
+--change-service           write --ip/--port into an existing onefite.service
+--allow-public             permit a non-loopback service address you choose
+                           (a kept public address gets it with a NOTICE)
 --shell                    also install a browser-based shell (shellinabox)
 --cernlib                  use the distro's CERNLIB package instead of
                             building MINUIT from source
