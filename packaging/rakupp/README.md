@@ -21,9 +21,26 @@ docker run --rm --network none --volume "$out:/out:ro" \
 
 The pinned Rakupp release and third-party module archives are verified before
 use. The module installer resolves against the locked, unpacked
-distributions. The temporary Cookie patch applies to Cro::HTTP 0.8.13 only.
-Remove it after verifying a Rakupp release that fixes
-[issue #340](https://github.com/ash/rakupp/issues/340).
+distributions.
+
+## Rechecking Rakupp workarounds
+
+When updating the Rakupp pin, check both upstream issues and test the exact
+release being pinned. An upstream fix may land before a release includes it.
+
+- **Cro Cookie parser.** The temporary patch applies to Cro::HTTP 0.8.13.
+  Build the package without the patch and verify that the packaged web
+  service starts before dropping it. Check multipart uploads separately
+  through `/fit`, `/plot`, and `/convert`.
+  [Rakupp #340](https://github.com/ash/rakupp/issues/340)
+- **Nested array attribute assignment.** Run the issue reproducer in
+  `--bundle` and `--exe` mode. Both should store a hash through the nested
+  assignment. If restoring that assignment in OFE-Raku, verify that both
+  Inverse Laplace stack paths render in each mode: drawing during the
+  solve and drawing from saved results with `--stack-results`.
+  [Rakupp #342](https://github.com/ash/rakupp/issues/342)
+
+## Package contents and build modes
 
 The package carries the engine source commits in `sources.lock`, using the
 same manifest as OFE-Go's offline installer. The MINUIT pin records the
