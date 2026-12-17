@@ -141,16 +141,24 @@ multi MAIN (
 	# restarts it with its defaults --ip=0.0.0.0 --port=8142 (a public
 	# address 1.3.0 refuses without --allow-public), so start-web-engine
 	# gives that restart the old address and port back, once
-	# (keep-public-marker in bin/onefite) - public or loopback alike
-	with ($writes-unit ?? Nil !! old-service()) -> %old {   # a unit keeps its own (above)
-		my $public = !loopback-ip(%old<ip>);
-		"$*CWD/../log".IO.mkdir;
-		"$*CWD/../log/web-service-keep-public.json".IO.spurt: '{"ip": "' ~ %old<ip> ~ '", "port": ' ~ %old<asked> ~ ', "time": ' ~ time ~ "}\n";
+	# (keep-public-marker in bin/onefite) - public or loopback alike. Found
+	# here, before anything is replaced; the marker is written at the end,
+	# after the build and tests. Two or more such services: none is guessed.
+	my %legacy;
+	my @legacy = $writes-unit ?? () !! old-services($to-site && !$to-user);
+	if @legacy == 1 {
+		%legacy = @legacy[0];
+		my $public = !loopback-ip(%legacy<ip>);
 		@service-notes.push: $public
-		  ?? "NOTICE: your web service from before 1.3.0 listens on public address {%old<ip>} port {%old<asked>}. "
+		  ?? "NOTICE: your web service from before 1.3.0 listens on public address {%legacy<ip>} port {%legacy<asked>}. "
 		     ~ "It is restarted as it was, now with the --allow-public 1.3.0 requires. "
 		     ~ "For this machine only: onefite-raku service start --ip=127.0.0.1"
-		  !! "NOTE: your web service from before 1.3.0 on {%old<ip>} port {%old<asked>} is restarted as it was";
+		  !! "NOTE: your web service from before 1.3.0 on {%legacy<ip>} port {%legacy<asked>} is restarted as it was";
+	}
+	elsif @legacy > 1 {
+		@service-notes.push: "NOTE: {+@legacy} web services from before 1.3.0 are running ("
+		  ~ @legacy.map({ "{.<ip>}:{.<asked>}" }).join(', ') ~ "); their restart follows 1.3.0's rules "
+		  ~ "(loopback unless --allow-public). Restart yours after the upgrade: onefite-raku service start --ip=ADDRESS --port=PORT [--allow-public]";
 	}
 	note "===> $_" for @service-notes[$printed..*];
 	$*ERR.flush;
@@ -310,6 +318,15 @@ multi MAIN (
 	install-manpage(macos => $macos) if $man-page;
 
 	create-alias( $alias );
+
+	# the 1.2.x background service's marker, now that the build and tests
+	# (which start web services of their own) are done
+	if %legacy {
+		"$*CWD/../log".IO.mkdir;
+		"$*CWD/../log/web-service-keep-public.json".IO.spurt:
+			'{"ip": "' ~ %legacy<ip> ~ '", "port": ' ~ %legacy<asked> ~ ', "time": ' ~ time ~ "}\n";
+	}
+	note "===> $_" for (@legacy ?? @service-notes.grep(*.contains('before 1.3.0')) !! ());
 }
 
 sub cernpkgs ($cpu) {
@@ -879,13 +896,14 @@ sub unit-settings(--> Hash) {
 # that version's service start runs it - not a systemd unit's process, nor
 # the package's (onefite-rakupp), nor another program. Each: pid, ip,
 # asked port, allow-public.
-sub legacy-web-services(--> List) {
+sub legacy-web-services(Str :$engine! --> List) {
 	my $p = run 'ps', '-u', ~$*USER, '-o', 'pid=,args=', :out, :err;
 	my $ = $p.err.slurp(:close);
 	my $html = (try "$*HOME/public_html".IO.resolve.Str) // '';
 	$p.out.slurp(:close).lines.map(*.words).grep({
 		.elems >= 4 && .[1].IO.basename.starts-with('rakudo' | 'raku' | 'perl6')
 		  && .[2].IO.basename eq 'onefite' | 'onefite-raku' && .[3] eq 'start-web-engine'
+		  && ((try .[2].IO.resolve.Str) // '') eq $engine
 		  && ((try "/proc/{.[0]}/cwd".IO.resolve.Str) // '') eq $html
 		  && !((try "/proc/{.[0]}/cgroup".IO.slurp) // '').contains('.service')
 	}).map({
@@ -897,8 +915,14 @@ sub legacy-web-services(--> List) {
 	}).List
 }
 
-# A 1.2.x background service (ip, asked port), else Nil.
-sub old-service() { legacy-web-services().head // Nil }
+# The 1.2.x background services of the engine this install replaces: its
+# onefite in the site (or, --to-user, home) repository, which
+# /usr/local/bin/onefite also leads to.
+sub old-services(Bool $to-site --> List) {
+	my $repo = CompUnit::RepositoryRegistry.repository-for-name($to-site ?? 'site' !! 'home') // return ();
+	my $engine = (try $repo.prefix.add('bin').add('onefite').resolve.Str) // return ();
+	legacy-web-services(:$engine)
+}
 
 sub loopback-ip(Str $ip --> Bool) {
     my $h = $ip.lc.subst(/^ '[' | ']' $/, '', :g);

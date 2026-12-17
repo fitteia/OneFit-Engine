@@ -492,14 +492,15 @@ over an existing F<onefite.service> keeps its address, port and
 C<--allow-public>; it writes C<--ip>/C<--port> into it only with
 C<--change-service>, which C<upgrade -d> adds when C<--ip> or C<--port> is
 given (an older C<onefite upgrade> always passes both, so they alone are
-no choice). If C<INSTALL> refuses or fails, C<upgrade -d> starts the unit
-again as it was, says whether it came back, and exits with an error. C<upgrade> without C<-d>
+no choice). If C<INSTALL> refuses or fails, C<upgrade -d> tries to start the
+unit again as it was, says whether it came back, and exits with an error. C<upgrade> without C<-d>
 restarts a background service (not systemd's) on its address and port. A
 kept public address (C<*>, C<0.0.0.0>, ...) gets the C<--allow-public>
 1.3.0 requires, with a NOTICE saying so - also when the upgrade runs from
-1.2.x: its background service (C<onefite start-web-engine> in
-F<~/public_html>), public or loopback, is restarted by 1.2.x's own upgrade
-on its old address and port, once, within an hour of C<INSTALL>. A fresh install, with no earlier unit, gets
+1.2.x: its background service (C<onefite start-web-engine> of the engine
+being replaced, in F<~/public_html>), public or loopback, is restarted by
+1.2.x's own upgrade on its old address and port, once, within an hour of
+C<INSTALL>; with two or more such services none is chosen. A fresh install, with no earlier unit, gets
 C<127.0.0.1:8142> and a NOTE about that default; a public C<--ip> chosen
 there or with C<--change-service> needs C<--allow-public>.
 
@@ -1417,13 +1418,14 @@ multi MAIN ('upgrade',
 # that version's service start runs it - not a systemd unit's process, nor
 # the package's (onefite-rakupp), nor another program. Each: pid, ip,
 # asked port, allow-public.
-sub legacy-web-services(--> List) {
+sub legacy-web-services(Str :$engine! --> List) {
     my $p = run 'ps', '-u', ~$*USER, '-o', 'pid=,args=', :out, :err;
     my $ = $p.err.slurp(:close);
     my $html = (try "$*HOME/public_html".IO.resolve.Str) // '';
     $p.out.slurp(:close).lines.map(*.words).grep({
         .elems >= 4 && .[1].IO.basename.starts-with('rakudo' | 'raku' | 'perl6')
           && .[2].IO.basename eq 'onefite' | 'onefite-raku' && .[3] eq 'start-web-engine'
+          && ((try .[2].IO.resolve.Str) // '') eq $engine
           && ((try "/proc/{.[0]}/cwd".IO.resolve.Str) // '') eq $html
           && !((try "/proc/{.[0]}/cgroup".IO.slurp) // '').contains('.service')
     }).map({
@@ -1435,9 +1437,17 @@ sub legacy-web-services(--> List) {
     }).List
 }
 
-# The 1.2.x service an upgrade replaces (the first, %() when none): service
+# The 1.2.x service an upgrade replaces - one running this onefite; %()
+# when there is none, or more than one (none is guessed: said so). service
 # start knows recorded services only, so the upgrade stops this one itself.
-sub old-web-engine(--> Hash) { legacy-web-services().head // %() }
+sub old-web-engine(--> Hash) {
+    my @l = legacy-web-services(engine => (try $*PROGRAM.IO.resolve.Str) // '');
+    if @l > 1 {
+        note "===> NOTE: {+@l} web services from before 1.3.0 are running ({ @l.map({ "{.<ip>}:{.<asked>}" }).join(', ') }); none is restarted by this upgrade";
+        return %();
+    }
+    @l.head // %()
+}
 
 #|(onefite update: the same as onefite upgrade)
 multi MAIN ('update', |c) { MAIN('upgrade', |c) }
@@ -1626,16 +1636,20 @@ sub default-ip-note() { note "===> {DEFAULT-IP-NOTE}"; $*ERR.flush }
 # marker with its address and port; a restart within the hour asking for
 # those or for 1.2.x's defaults gets the old address and port back, once -
 # a public one with --allow-public and a NOTICE, a loopback one with a
-# NOTE. Any start removes the marker.
+# NOTE. Only that restart uses the marker; an expired one is removed.
 sub keep-public-marker(--> IO::Path) { "{ log-dir() }/web-service-keep-public.json".IO }
 sub kept-public(Str $ip, Int $port, Bool $allow-public --> List) {
 	my $m = keep-public-marker();
 	return () unless $m.f;
 	my %k = (try from-json($m.slurp)) // %();
-	try $m.unlink;
+	# expired or unreadable: gone; another start leaves it for the restart
+	unless %k<ip> ~~ Str && %k<port> ~~ Int && %k<time> ~~ Int && time - %k<time> < 3600 {
+		try $m.unlink;
+		return ();
+	}
 	return () if $allow-public;
-	return () unless %k<ip> ~~ Str && %k<port> ~~ Int && %k<time> ~~ Int && time - %k<time> < 3600;
 	return () unless ($ip eq %k<ip> && $port == %k<port>) || ($ip eq '0.0.0.0' && $port == 8142);
+	try $m.unlink;   # used once
 	my $public = !is-loopback(%k<ip>);
 	(%k<ip>, %k<port>, $public,
 	 $public

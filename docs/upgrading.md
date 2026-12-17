@@ -51,8 +51,8 @@ also for an upgrade started from 1.2.x, whose `onefite upgrade` passes
 `--ip=0.0.0.0 --port=8142` on its own. A kept public address (for example
 `--ip=*` from an install before 1.3.0) gets the `--allow-public` that
 1.3.0 requires, and a NOTICE says so. If `INSTALL` refuses or fails, the
-upgrade starts the unit again as it was, says whether it came back, and
-exits with an error.
+upgrade tries to start the unit again as it was, says whether it came
+back, and exits with an error.
 
 ```text
 ===> NOTICE: kept the web service's address * (public) from your onefite.service, port 8142. Since 1.3.0 a public address needs --allow-public, so it was added. For this machine only: onefite-raku upgrade -d --ip=127.0.0.1
@@ -61,10 +61,13 @@ exits with an error.
 A background web service (started by `onefite-raku service start`, not
 by systemd) is restarted by `upgrade` without `-d` on its address and
 port. One started by 1.2.x is recognised only as that version starts it:
-`onefite start-web-engine` of your user, running in `~/public_html`, not
-under systemd. When 1.2.x's own `onefite upgrade` restarts it, it asks
+`onefite start-web-engine` of your user, running the `onefite` this
+upgrade replaces, in `~/public_html`, not under systemd. With two or more
+such services none is chosen: the upgrade lists them and they restart
+under 1.3.0's rules. When 1.2.x's own `onefite upgrade` restarts it, it asks
 for `0.0.0.0:8142`; within an hour of `INSTALL`, that restart (or one
-asking for the old values) gets the old address and port back, once: a
+asking for the old values) gets the old address and port back, once (a
+start asking for anything else leaves that for it): a
 public one with `--allow-public` and a NOTICE, a loopback one with a
 NOTE. Any other background service, or a
 later start, follows the normal rules: loopback unless you choose an
