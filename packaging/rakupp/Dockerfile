@@ -9,7 +9,7 @@ FROM smoke AS package-test
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      gcc gfortran make binutils git perl libperl-dev fonts-urw-base35 zip unzip \
+      gcc gfortran make binutils git perl libperl-dev fonts-urw-base35 zip unzip procps \
  && rm -rf /var/lib/apt/lists/*
 
 FROM smoke AS builder

@@ -67,7 +67,7 @@ our sub write-web-state(Str :$ip!, Int :$port!, Int :$asked!) is export {
     my $process = process-identity($*PID);
     die "Cannot identify the web service process $*PID\n" unless $process;
     my $pending = ($f.Str ~ ".$*PID.tmp").IO;
-    LEAVE $pending.unlink if $pending.e;
+    LEAVE $pending.unlink if $pending.defined && $pending.e;
     $pending.spurt: to-json({ pid => $*PID, :$ip, :$port, :$asked,
         root => engine-root(), :$process, started => DateTime.now.utc.Str }, :sorted-keys) ~ "\n";
     $pending.rename($f);

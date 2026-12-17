@@ -192,7 +192,7 @@ Section: science
 Priority: optional
 Architecture: arm64
 Maintainer: Pedro Sebastiao <pedro.jose.sebastiao@tecnico.ulisboa.pt>
-Depends: $linked, gcc, gfortran, make, binutils, git, perl, libperl-dev, libssl-dev, fonts-urw-base35, zip, unzip, init-system-helpers
+Depends: $linked, gcc, gfortran, make, binutils, git, perl, libperl-dev, libssl-dev, fonts-urw-base35, zip, unzip, init-system-helpers, procps
 Suggests: grace, ghostscript, hdf5-tools, poppler-utils, ffmpeg
 Description: OneFit-Engine ${ofe_version} CLI bundled with Rakupp (development build)
  Nonlinear fitting CLI with the native engine sources pinned for offline setup.
