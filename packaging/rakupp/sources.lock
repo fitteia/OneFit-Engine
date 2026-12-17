@@ -1,0 +1,4 @@
+# name           branch  ref                                                               commit                                    repo
+minuit           master  03fdf575b2b43cc353a20eab368c9787cdd08e45                          03fdf575b2b43cc353a20eab368c9787cdd08e45  https://github.com/fitteia/OneFit-Engine-minuit.git
+onefite-c-code   main    refs/tags/v6.1.1                                                   a863b59a64975710357e272ec8ff73e1fcf4cf15  https://github.com/fitteia/OneFit-Engine-C.git
+florence         main    refs/tags/v0.3.5                                                   7caf9144137fbba9ba28fda6a07d61c554516293  https://github.com/fitteia/OneFit-Engine-ext-florence.git

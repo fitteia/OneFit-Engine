@@ -1,0 +1,42 @@
+name: Build OFE-Raku Debian preview
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/rakupp-package-preview.yml
+      - packaging/rakupp/**
+      - bin/onefite
+      - lib/**
+      - etc/OFE/**
+      - META6.json
+      - onefite.1
+
+permissions:
+  contents: read
+
+jobs:
+  preview-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Build on Debian 13 ARM64
+        run: |
+          docker build --target builder --tag ofe-rakupp-builder packaging/rakupp
+          mkdir artifact
+          docker run --rm --volume "$PWD:/src:ro" --volume "$PWD/artifact:/out" \
+            ofe-rakupp-builder bash /src/packaging/rakupp/build.sh /out
+      - name: Install, fit, reinstall, remove and purge offline
+        run: |
+          docker build --target package-test --tag ofe-rakupp-package-test packaging/rakupp
+          docker run --rm --network none --volume "$PWD/artifact:/out:ro" \
+            --env CHECK_PACKAGED_ALIASES=1 --env CONFIGURE_PACKAGE=1 \
+            --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
+            ofe-rakupp-package-test sh /smoke-preview.sh
+      - name: Upload the unpublished preview
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: onefite-rakupp-preview-arm64-${{ github.sha }}
+          path: artifact/
+          if-no-files-found: error

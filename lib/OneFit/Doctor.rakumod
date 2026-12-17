@@ -274,7 +274,7 @@ sub doctor-checks() is export {
     @c
 }
 
-# Where this install's web service runs (its record, web-service.json), and
+# Where this install's web service runs (from its record), and
 # whether it had to move off the port asked for.
 sub web-service-check() {
     my %s = web-state();

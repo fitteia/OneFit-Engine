@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" = purge ]; then
+    deb-systemd-helper purge onefite-rakupp.service
+    rm -rf -- /opt/onefite-rakupp
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi

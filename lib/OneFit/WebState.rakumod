@@ -8,17 +8,22 @@ unit module OneFit::WebState;
 # - never onto OFE-GUI's 8143 - and says so loudly, on the terminal and in the
 # service log (Pedro, 17 Dec: a change of port must be explicit, with a
 # warning). The port really used, the one asked for and the process are
-# recorded in <log folder>/web-service.json, so service stop / PID stop only
+# recorded in a file per engine root, so service stop / PID stop only
 # this install's own service, and doctor shows where it serves.
 
 use OneFit::Path;
 use JSON::Fast;
+use nqp;
 
 our constant DEFAULT-PORT is export = 8142;
 our constant GUI-PORT is export = 8143;   # OFE-GUI's default port: never taken by moving up
 our constant PORT-TRIES = 20;
 
-our sub web-state-file(--> Str) is export { log-dir() ~ '/web-service.json' }
+sub engine-root(--> Str) { ofe-path().IO.resolve.Str }
+
+our sub web-state-file(--> Str) is export {
+    log-dir() ~ '/web-service-' ~ nqp::sha1(engine-root()) ~ '.json'
+}
 
 # Whether IP:PORT can be listened on now.
 our sub port-free(Str $ip, Int $port --> Bool) is export {
@@ -46,31 +51,38 @@ our sub choose-port(Str $ip, Int $asked --> List) is export {
     die "port $asked on $ip and the next {PORT-TRIES} are in use (8143, OFE-GUI's, never taken): choose one with --port=N\n";
 }
 
-# This install's running service: its record when the process still runs,
-# else an empty hash.
+# Verify the engine root and the current process identity before reporting a PID.
 our sub web-state(--> Hash) is export {
     my $f = web-state-file().IO;
     return %() unless $f.f;
     my %s = (try from-json($f.slurp)) // %();
-    return %() unless %s<pid> && pid-alive(+%s<pid>);
+    return %() unless %s<root> eqv engine-root() && %s<pid> ~~ Int && %s<pid> > 0;
+    return %() unless %s<process> && %s<process> eqv process-identity(%s<pid>);
     %s
 }
 
 our sub write-web-state(Str :$ip!, Int :$port!, Int :$asked!) is export {
     my $f = web-state-file().IO;
     $f.parent.mkdir unless $f.parent.d;
-    $f.spurt: to-json({ pid => $*PID, :$ip, :$port, :$asked,
-        started => DateTime.now.utc.Str }, :sorted-keys) ~ "\n";
+    my $process = process-identity($*PID);
+    die "Cannot identify the web service process $*PID\n" unless $process;
+    my $pending = ($f.Str ~ ".$*PID.tmp").IO;
+    LEAVE $pending.unlink if $pending.defined && $pending.e;
+    $pending.spurt: to-json({ pid => $*PID, :$ip, :$port, :$asked,
+        root => engine-root(), :$process, started => DateTime.now.utc.Str }, :sorted-keys) ~ "\n";
+    $pending.rename($f);
 }
 
-our sub clear-web-state() is export {
-    my $f = web-state-file().IO;
-    $f.unlink if $f.f;
-}
-
-# A live process with that id, and a web service (Linux: its command line).
-sub pid-alive(Int $pid --> Bool) {
-    my $cmdline = "/proc/$pid/cmdline".IO;
-    return so ((try $cmdline.slurp) // '').contains('start-web-engine') if '/proc'.IO.d;
-    run('kill', '-0', ~$pid, :out, :err).exitcode == 0
+# Both Linux and macOS report the process start time and complete command.
+# Set the locale so two invocations agree on the start time's format.
+sub process-identity(Int:D $pid --> Str) {
+    my %env = %*ENV;
+    %env<LC_ALL> = 'C';
+    (try {
+        my $p = run('ps', '-ww', '-p', ~$pid, '-o', 'lstart=', '-o', 'command=',
+            :out, :err, :%env);
+        my $stamp = $p.out.slurp(:close).trim;
+        my $ = $p.err.slurp(:close);
+        $p.exitcode == 0 ?? $stamp !! ''
+    }) // ''
 }

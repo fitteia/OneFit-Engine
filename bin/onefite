@@ -337,20 +337,21 @@ OFE-GUI's C<8143> (8142 taken: 8144), and says so with a WARNING on the
 terminal and in the service log: clients must then use that port. It gives up
 after 20 ports. C<--port> chooses the port; a port asked for is used when
 free, 8143 included. The port in use, the one asked for and the process id
-are recorded in F<web-service.json> in the log folder; C<onefite doctor>
+are recorded for this engine root in the log folder; C<onefite doctor>
 shows them.
 
-C<--systemd-daemon> reloads systemd, enables C<onefite.service>, and starts
-the service. Without it, the service is started in the background (from
-C<$HOME/public_html>) by killing any already-running instance and relaunching
+C<--systemd-daemon> reloads systemd, enables this install's unit, and restarts
+it. Source installs use C<onefite.service>; packages use
+C<onefite-rakupp.service>. Without it, the service starts in the background
+(from C<$HOME/public_html>) by stopping the recorded instance and launching
 C<start-web-engine> under C<nohup>. C<--use-ramdisk> copies
 C<$HOME/public_html> onto a fresh RAM disk (backing the original up to
 C<$HOME/public_html_bak> first) before starting the service.
 
-C<service log> shows the service log file; C<service PID> prints this
-install's service's process id, from F<web-service.json> (for a service
-started before that record existed: the first C<start-web-engine> process run
-by this same program - never another install's).
+C<service log> shows the service log file. C<service PID> prints the process
+id from this engine root's record when the recorded process still matches.
+For a service started before records were available, use its original
+terminal or service manager to stop it.
 
 =head2 start-web-engine and stop-web-engine
 
@@ -1360,18 +1361,14 @@ multi MAIN ('service','start',
 		shell "cp -r $*HOME/public_html_bak/* $RAMDisk";
 	  }
 	  if $systemd-daemon {
-	    say "stoping onefite service...";
-	    my $proc = own-web-pid();
-	    shell "sudo kill -9 $proc" if so $proc;	
-		shell 'sudo systemctl daemon-reload';
-	   	shell 'sudo systemctl enable onefite.service';
-	   	shell 'sudo service onefite start';
-	   say "service onefite started on IPv4 $ip and port $port";
+	    my $unit = ofe-layout() eq 'package' ?? 'onefite-rakupp.service' !! 'onefite.service';
+	    run('sudo', 'systemctl', 'daemon-reload').exitcode == 0 or exit 1;
+	    run('sudo', 'systemctl', 'enable', $unit).exitcode == 0 or exit 1;
+	    exit run('sudo', 'systemctl', 'restart', $unit).exitcode;
 	  }
    	  else {           
  	    say "stoping onefite service...";
-	  	my $proc = own-web-pid();
-	  	shell "kill -9 $proc" if so $proc;
+	    with own-web-pid() { run 'kill', '-9', ~$_ }
 	  	say "starting onefite service on $*HOME/public_html and go in the backgound";
 	  	shell "mkdir -p $*HOME/public_html && cd $*HOME/public_html; nohup { self-shell() } start-web-engine --ip=$ip --port=$port &";
 	  }
@@ -1389,25 +1386,11 @@ multi MAIN ('service','PID') { with own-web-pid() { .say }; exit }
 
 #|(onefite web service stop by removing service process)
 multi MAIN ('stop-web-engine'){
-      my $proc = own-web-pid();
-      shell "kill -9 $proc" if so $proc;
-      clear-web-state() if so $proc;
+      with own-web-pid() { run 'kill', '-9', ~$_ }
 }
 
-# This install's web service: the process its record names (web-service.json,
-# written by start-web-engine), else - a service started before the record
-# existed - the first start-web-engine process run by this same program
-# (Linux: its executable), never another install's.
 sub own-web-pid() {
-	with web-state()<pid> { return $_ }
-	my $exe = $*EXECUTABLE.IO.resolve.Str;
-	for shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/) -> $line {
-		my $pid = $line.words[1];
-		next if $pid == $*PID;
-		next if '/proc'.IO.d && (try "/proc/$pid/exe".IO.resolve.Str) ne $exe;
-		return $pid;
-	}
-	Nil
+	web-state()<pid>
 }
 
 # Atomically reserve a private directory for one HTTP request.  Retry only

@@ -1,0 +1,2 @@
+# Preferred loopback port for onefite-rakupp.service.
+PORT=8142
