@@ -70,7 +70,9 @@ non-loopback address unless `ALLOW_PUBLIC=--allow-public` is also set, and
 then logs a WARNING: anyone who reaches it can run fits, so open it only on
 a trusted, firewalled network. `ALLOWED_HOSTS` lists extra host names
 browsers may use (IP addresses, localhost and the machine's own name
-always work).
+always work). Debian preserves local edits to this conffile on upgrade.
+To carry over a Rakudo source service's bind settings, set them in this
+file before restarting the packaged service.
 It runs under a dynamic systemd account and keeps its
 web jobs and logs in `/var/lib/onefite-rakupp`. Package removal and purge
 preserve that service data. Installation respects the local Debian

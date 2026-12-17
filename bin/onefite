@@ -329,10 +329,10 @@ onefite service PID
 =end code
 
 Start or manage the OFE HTTP service. It listens on C<127.0.0.1> (this
-machine only) and port C<8142> by default. Any other address - C<0.0.0.0>,
-C<*>, the machine's network address - is refused unless C<--allow-public> is
-given, and then the service logs a WARNING: anyone who reaches it can run
-fits (see SECURITY below). C<--allowed-hosts> adds host names browsers may use
+machine only) and port C<8142> by default. A non-loopback address such as
+C<0.0.0.0>, C<*> or the machine's network address requires C<--allow-public>.
+The service logs a warning because anyone who reaches it can run fits
+(see SECURITY below). C<--allowed-hosts> adds host names browsers may use
 to reach it; IP addresses, C<localhost> and the machine's own name always
 work, and a request naming any other host is refused (403), against DNS
 rebinding. Both work as in OFE-GUI (C<-allow-public>, C<-allowed-hosts>).
@@ -347,8 +347,14 @@ are recorded for this engine root in the log folder; C<onefite doctor>
 shows them.
 
 C<--systemd-daemon> reloads systemd, enables this install's unit, and restarts
-it. Source installs use C<onefite.service>; packages use
-C<onefite-rakupp.service>. Without it, the service starts in the background
+it with its configured settings. For a Rakudo source install, C<INSTALL -d>
+writes the address, port and public access flag into C<onefite.service>.
+Configure the packaged C<onefite-rakupp.service> in F</etc/default/onefite-rakupp>
+using C<IP>, C<PORT>, C<ALLOW_PUBLIC> and C<ALLOWED_HOSTS>. Use
+C<ALLOW_PUBLIC=--allow-public> for a non-loopback address. Debian preserves
+local edits to that file on package upgrades.
+
+Without C<--systemd-daemon>, the service starts in the background
 (from C<$HOME/public_html>) by stopping the recorded instance and launching
 C<start-web-engine> under C<nohup>. C<--use-ramdisk> copies
 C<$HOME/public_html> onto a fresh RAM disk (backing the original up to
@@ -480,6 +486,16 @@ Extensions (extra model functions, built by onefite-c-code's C<make extensions>)
 are fetched and built too: the default extension (public Florence) unless
 C<--/default-extensions>, plus each C<--extension> given as NAME (from the
 registry) or NAME=URL[@REF]; see F<docs/installation.md>.
+
+C<INSTALL -d> and C<upgrade -d> regenerate the source install's
+C<onefite.service> with C<--ip=127.0.0.1> and C<--port=8142> by default.
+Repeat custom options each time. To retain an existing C<0.0.0.0:8142>
+service on a trusted, firewalled network, use the corresponding command.
+
+=begin code :lang<bash>
+./INSTALL -d --ip=0.0.0.0 --port=8142 --allow-public
+onefite-raku upgrade -d --ip=0.0.0.0 --port=8142 --allow-public
+=end code
 
 C<update> is another name for C<upgrade> (OFE-Go's word). A package install
 (C<onefite-rakupp>) is upgraded as a package: C<upgrade> and C<update> say
@@ -1295,7 +1311,7 @@ multi MAIN ('doctor',
 multi MAIN ('upgrade',
 	  Bool :apt(:apt-get(:$dpkg)) = True, #= run apt update/upgrade
       Bool :c(:$compile) = True, #= compile before install
-      Bool :d(:$systemd-daemon) = False, #= create a sysmtemd-daemon service
+      Bool :d(:$systemd-daemon) = False, #= rewrite onefite.service (repeat --ip, --port and --allow-public to keep custom settings)
       Bool :$cernlib = False, #= install cern lib instead of just minuit.a from src
 	  Bool :$docker = False, #= subset of options for a MacOS colima/docker install
 	  Bool :$git = True, #= By default it runs git to pull the package for remote repository
@@ -1359,9 +1375,9 @@ multi MAIN ('uninstall'){
 
 #|(onefite web service start)
 multi MAIN ('service','start',	
-      Bool :d(:$systemd-daemon) = False, #= start systemd-daemon
+      Bool :d(:$systemd-daemon) = False, #= restart the systemd unit with its configured settings
       Str  :$ip = '127.0.0.1', #= listen on IP (loopback unless --allow-public)
-      Int  :p(:$port) = 8142, #= onefite werbservice port
+      Int  :p(:$port) = 8142, #= web service port
       Bool :$allow-public = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
       Str  :$allowed-hosts = '', #= comma-separated extra host names browsers may use
 	  Bool :rd(:ram(:ramdisk(:RAMDisk(:$use-ramdisk)))) = False, #= run service on a RAMDisk

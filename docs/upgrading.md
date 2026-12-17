@@ -42,6 +42,24 @@ onefite upgrade --/default-extensions
 
 Use `onefite --help`/`onefite man` for the current signature.
 
+### Preserve source service settings
+
+`onefite-raku upgrade -d` invokes `INSTALL -d` and restarts
+`onefite.service`. Both commands write the supplied address and port
+into the unit, with defaults of `127.0.0.1` and `8142`. Repeat custom
+options on upgrades. For example, to keep an existing `0.0.0.0:8142`
+binding on a trusted, firewalled network:
+
+```bash
+onefite-raku upgrade -d --ip=0.0.0.0 --port=8142 --allow-public
+```
+
+### Debian package upgrades
+
+Upgrade `onefite-rakupp` with Debian's package manager. Its unit reads
+`/etc/default/onefite-rakupp`, which Debian treats as a conffile and
+preserves if locally edited. See [service settings](service.md#debian-package).
+
 ## Manual upgrade
 
 Manual control is preferable when local changes or a production service's

@@ -86,10 +86,15 @@ onefite test --no-systemd-daemon --no-post-install
 
 ## Service access
 
-The helper publishes host `PORT` to container port 8142. A process inside
-the container must listen on `0.0.0.0:8142` to be reachable through that
-mapping (`onefite service start`'s default `--ip=0.0.0.0` already does
-this). Published ports make the unauthenticated service accessible
+The helper publishes host `PORT` to container port 8142. The service
+defaults to container loopback. To use the published port, start the
+service on the container's network interfaces explicitly:
+
+```bash
+onefite service start --ip=0.0.0.0 --port=8142 --allow-public
+```
+
+Published ports make the unauthenticated service accessible
 according to the Docker host's network rules - read
 [security](../security.md) before publishing it beyond a private
 development machine.

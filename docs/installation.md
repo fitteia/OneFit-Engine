@@ -154,8 +154,9 @@ running in Docker and behaves as if `--docker` were passed, which sets
 --minuit=COUNT             maximum MINUIT internal parameter count (default 1000;
                            MNE is twice this value)
 -d, --systemd-daemon       install and enable a systemd unit
---ip=ADDRESS               service bind address used in generated setup
+--ip=ADDRESS               service bind address in the generated unit (default 127.0.0.1)
 --port=PORT                service port (default 8142)
+--allow-public             permit a non-loopback service address
 --shell                    also install a browser-based shell (shellinabox)
 --cernlib                  use the distro's CERNLIB package instead of
                             building MINUIT from source
@@ -253,12 +254,15 @@ onefite test --no-systemd-daemon --no-post-install
 If a systemd service was installed:
 
 ```bash
-onefite service start --systemd-daemon --ip=127.0.0.1
+onefite-raku service start --systemd-daemon
 onefite service PID
 onefite service log
 ```
 
-Read [security](security.md) before binding beyond loopback.
+Set the address and port when running `INSTALL -d`, then use the command
+above to start that unit. Repeat custom options when regenerating it.
+See [service settings](service.md#rakudo-source-install) and
+[security](security.md) before binding beyond loopback.
 
 ## Uninstall
 

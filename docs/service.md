@@ -14,10 +14,11 @@ trusted/local integration, not direct public exposure.
 onefite start-web-engine --ip=127.0.0.1 --port=8142
 ```
 
-Foreground mode is easiest to supervise and debug. When `--ip` is omitted,
-the implementation tries to detect an IPv4 address and falls back to
-`127.0.0.1`; pass the address explicitly in anything other than casual
-local use.
+Foreground mode is easiest to supervise and debug. The defaults are
+`--ip=127.0.0.1` and `--port=8142`. A non-loopback address requires
+`--allow-public` and logs a warning. Extra HTTP hostnames go in the
+comma-separated `--allowed-hosts=NAME[,NAME...]` option. Unknown hostnames
+receive HTTP 403.
 
 Stop foreground operation with `Ctrl-C`.
 
@@ -27,8 +28,8 @@ Stop foreground operation with `Ctrl-C`.
 onefite service start --ip=127.0.0.1 --port=8142
 ```
 
-Without `-d`/`--systemd-daemon`, this command kills any existing process
-matching `start-web-engine` and launches a new one with `nohup`, from
+Without `-d`/`--systemd-daemon`, this command stops the recorded instance
+for this engine root and starts a new one with `nohup` from
 `$HOME/public_html`.
 
 ```bash
@@ -37,27 +38,56 @@ onefite service log
 onefite service stop
 ```
 
-PID discovery scans `ps` output rather than using a dedicated PID file.
-Don't run multiple independent instances under the same user without a
-separate supervisor - a second `service start` will kill the first.
+`service PID` reports the recorded process if its identity still matches.
+`doctor` also reports the running packaged systemd service when available.
 
 ## Systemd operation
 
-Install the unit first:
+### Rakudo source install
+
+Install the unit with the desired address and port:
 
 ```bash
 ./INSTALL --systemd-daemon --ip=127.0.0.1 --port=8142
 ```
 
-Then manage it through OneFit-Engine or systemd directly:
+The installer writes these arguments into
+`/etc/systemd/system/onefite.service`. A bare `INSTALL -d` or
+`onefite-raku upgrade -d` writes `127.0.0.1:8142` even if an earlier unit
+used another address or port. For an existing `0.0.0.0:8142` service on a
+trusted, firewalled network, use the corresponding command:
 
 ```bash
-onefite service start --systemd-daemon --ip=127.0.0.1 --port=8142
+./INSTALL -d --ip=0.0.0.0 --port=8142 --allow-public
+onefite-raku upgrade -d --ip=0.0.0.0 --port=8142 --allow-public
+```
+
+Start or restart the configured unit:
+
+```bash
+onefite-raku service start --systemd-daemon
 sudo systemctl status onefite
 sudo systemctl restart onefite
 ```
 
-The CLI start command reloads systemd, enables the unit, and starts it.
+The CLI reloads systemd, enables the unit, and restarts it with the unit's
+settings. Pass address and port options to `INSTALL` or `upgrade` when
+regenerating the unit.
+
+### Debian package
+
+The package enables and starts `onefite-rakupp.service` and reads
+`/etc/default/onefite-rakupp`. On a first install the file contains
+`IP=127.0.0.1`, `PORT=8142`, and empty `ALLOW_PUBLIC` and
+`ALLOWED_HOSTS`. Debian preserves local edits to this conffile on
+upgrade. To carry over settings from a source install, set them explicitly
+in the package's file. Use `ALLOW_PUBLIC=--allow-public` for a non-loopback
+`IP`, and set `ALLOWED_HOSTS` to any extra comma-separated hostnames.
+
+```bash
+sudo systemctl restart onefite-rakupp
+onefite-rakupp doctor
+```
 
 ## Logs
 
@@ -83,7 +113,9 @@ first - a RAM disk's contents don't survive a reboot.
 
 ## Network deployment
 
-The default service port is 8142. Prefer loopback (`--ip=127.0.0.1`), and
+The default requested port is 8142. If the port is occupied, the service
+logs a warning and takes the next free port, skipping OFE-GUI's 8143.
+Check the actual port with `doctor`. Prefer loopback (`--ip=127.0.0.1`), and
 place any remote access behind a hardened reverse proxy providing TLS,
 authentication, request limits, timeouts, and logging - the application
 itself provides none of these. See [security](security.md) before doing

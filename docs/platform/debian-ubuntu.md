@@ -51,12 +51,12 @@ Install or update the service with:
 
 ```bash
 ./INSTALL --systemd-daemon --ip=127.0.0.1
-onefite service start --systemd-daemon --ip=127.0.0.1
+onefite-raku service start --systemd-daemon
 ```
 
-Use loopback unless you've deliberately designed a protected remote
-deployment - see [service operation](../service.md) and
-[security](../security.md).
+The installer writes the bind settings into `onefite.service`. Repeat
+custom options when regenerating it. See [service operation](../service.md)
+and [security](../security.md) before binding beyond loopback.
 
 ## Validate
 
