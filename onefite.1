@@ -282,11 +282,11 @@ onefite service PID
 .P
 Start or manage the OFE HTTP service\&. The default bind address is 0\&.0\&.0\&.0 and the default port is 8142\&. Bind to 127\&.0\&.0\&.1 when the service should only be reachable from the local machine (see SECURITY below)\&.
 
-When the port asked for is in use (another install's service, say), the service moves up one port at a time to the first free one, never onto OFE\-GUI's 8143 (8142 taken: 8144), and says so with a WARNING on the terminal and in the service log: clients must then use that port\&. It gives up after 20 ports\&. \-\-port chooses the port; a port asked for is used when free, 8143 included\&. The port in use, the one asked for and the process id are recorded in \fIweb\-service\&.json\fR in the log folder; onefite doctor shows them\&.
+When the port asked for is in use (another install's service, say), the service moves up one port at a time to the first free one, never onto OFE\-GUI's 8143 (8142 taken: 8144), and says so with a WARNING on the terminal and in the service log: clients must then use that port\&. It gives up after 20 ports\&. \-\-port chooses the port; a port asked for is used when free, 8143 included\&. The port in use, the one asked for and the process id are recorded for this engine root in the log folder; onefite doctor shows them\&.
 
-\-\-systemd\-daemon reloads systemd, enables onefite\&.service, and starts the service\&. Without it, the service is started in the background (from $HOME/public_html) by killing any already\-running instance and relaunching start\-web\-engine under nohup\&. \-\-use\-ramdisk copies $HOME/public_html onto a fresh RAM disk (backing the original up to $HOME/public_html_bak first) before starting the service\&.
+\-\-systemd\-daemon reloads systemd, enables this install's unit, and restarts it. Source installs use onefite\&.service; packages use onefite\-rakupp\&.service\&. Without it, the service is started in the background (from $HOME/public_html) by stopping the recorded instance and launching start\-web\-engine under nohup\&. \-\-use\-ramdisk copies $HOME/public_html onto a fresh RAM disk (backing the original up to $HOME/public_html_bak first) before starting the service\&.
 
-service log shows the service log file; service PID prints this install's service's process id, from \fIweb\-service\&.json\fR (for a service started before that record existed: the first start\-web\-engine process run by this same program \- never another install's)\&.
+service log shows the service log file\&. service PID prints the process id from this engine root's record when the recorded process still matches\&. For a service started before records were available, use its original terminal or service manager to stop it\&.
 .SS start\-web\-engine and stop\-web\-engine
 
 .RS 4m

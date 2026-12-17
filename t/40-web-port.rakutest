@@ -1,12 +1,14 @@
 use Test;
 use lib $?FILE.IO.parent.parent.add('lib').Str;
 use OneFit::WebState;
+use OneFit::Path;
+use JSON::Fast;
 
 # The web service's port (Pedro, 17 Dec): the port asked for when free; a
 # taken one moves up one at a time, never onto OFE-GUI's 8143, with an
 # explicit warning. Ports are held here with listening sockets.
 
-plan 9;
+plan 15;
 
 my $ip = '127.0.0.1';
 # a free block of ports to work in, away from 8142/8143
@@ -39,3 +41,27 @@ if port-free($ip, 8142) && port-free($ip, 8144) {
     like $w, / '8143 (OFE-GUI' /, '... and the warning says it was skipped';
 }
 else { skip '8142 or 8144 in use on this machine', 2 }
+
+# Separate source engine roots can share a log directory. Their records must
+# remain independent, and a record for a replaced process must be ignored.
+my $work = $*TMPDIR.add("ofe-web-state-{$*PID}");
+$work.mkdir;
+END { run 'rm', '-rf', '--', $work.Str if $work.defined && $work.d }
+my $a = $work.add('first');
+my $b = $work.add('second');
+$a.mkdir;
+$b.mkdir;
+set-ofe-path($a.Str);
+nok web-state()<pid>, 'no record means no PID';
+write-web-state(:$ip, port => 20000, asked => 20000);
+is web-state()<pid>, $*PID, 'a matching record identifies the current process';
+set-ofe-path($b.Str);
+nok web-state()<pid>, 'another engine root cannot read the first record';
+write-web-state(:$ip, port => 20100, asked => 20100);
+is web-state()<port>, 20100, 'the second engine root has a record of its own';
+set-ofe-path($a.Str);
+is web-state()<port>, 20000, 'the first record survives the second write';
+my %stale = web-state();
+%stale<process> = 'a different process identity';
+web-state-file().IO.spurt: to-json(%stale);
+nok web-state()<pid>, 'a stale record does not identify a live PID';
