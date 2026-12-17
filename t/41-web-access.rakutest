@@ -28,9 +28,11 @@ my $up = False;
 for ^240 { if !port-free($ip, $port) { $up = True; last }; sleep 0.5 }
 ok $up, "the service listens on $ip:$port";
 
+# GET /: the built-in form page - no child process (a child onefite would
+# look for its Raku modules under the temporary HOME)
 sub get(Str $host) {
     my $c = IO::Socket::INET.new(:host($ip), :$port);
-    $c.print: "GET /list/models HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n";
+    $c.print: "GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n";
     my $reply = '';
     while $c.recv -> $b { $reply ~= $b }
     $c.close;
