@@ -14,14 +14,9 @@ out=$(mktemp -d)
 docker run --rm --volume "$PWD:/src:ro" --volume "$out:/out" \
   ofe-rakupp-builder bash /src/packaging/rakupp/build.sh /out
 docker build --target smoke --tag ofe-rakupp-smoke packaging/rakupp
-docker run --rm --network none --volume "$out:/out:ro" ofe-rakupp-smoke sh -ec '
-  cd /out
-  sha256sum -c SHA256SUMS
-  dpkg-deb -x ./onefite-rakupp_*.deb /
-  onefite-rakupp --version
-  onefite-raku++ inverse-laplace --protocol-version
-  onefite-rakupp path --src
-'
+docker run --rm --network none --volume "$out:/out:ro" \
+  --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
+  ofe-rakupp-smoke sh /smoke-preview.sh
 ```
 
 The pinned Rakupp release and third-party module archives are verified before
@@ -40,8 +35,18 @@ records the native routine count and ELF version requirements for review.
 The Cro binding needs the unversioned `libssl.so`, supplied by `libssl-dev`
 on Debian. The launcher puts packaged C and plotting helpers first on PATH.
 
+The preview stages the layout marker and default aliases inside the engine
+root. The workflow checks both files on every build. With the Phase 0 path
+module present, it also checks that the installed CLI resolves its packaged
+alias directory and lists the built-in `2exp` alias.
+To repeat that part locally after Phase 0, pass `--env CHECK_PACKAGED_ALIASES=1`
+to the smoke container.
+
 After the doctor work merges, add the offline package configure and upgrade
 checks, exercise actual fits with the built binary through
 `ONEFITE_TEST_BIN`, and review the resulting artifact before wiring it into
-the suite release. Run Debian install and removal checks in throwaway
-containers. A package smoke test should never replace a running OFE service.
+the suite release. Before accepting a candidate, exercise both launcher
+names and the spawned CLI invocations in parallel fits, jobs files, and
+HTTP fit, plot and convert. Include a child run with an explicit engine
+root to verify it carries through from the parent. Run Debian install and
+removal checks in throwaway containers.

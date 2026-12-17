@@ -109,18 +109,19 @@ store="$scratch/store"
 mkdir -p "$scratch/src/bin"
 cp "$source_tree/bin/onefite" "$scratch/src/bin/"
 cp -a "$source_tree/lib" "$scratch/src/"
-if [[ -f "$scratch/src/lib/OneFit/Path.rakumod" ]]; then
-    path_file="$scratch/src/lib/OneFit/Path.rakumod"
-else
-    path_file="$scratch/src/bin/onefite"
-fi
-TARGET_ROOT="$target" perl -pi -e 's@%OFE-PATH%@$ENV{TARGET_ROOT}@ if /constant OFE-PATH\s*=/' "$path_file"
-grep -Fq "$target" "$path_file"
+path_file="$scratch/src/bin/onefite"
+TARGET_ROOT="$target" perl -0777 -pi -e '
+    my $count = s/(constant OFE-PATH[ \t]*=[^\n]*?)%OFE-PATH%/${1}$ENV{TARGET_ROOT}/g;
+    die "Expected one OFE-PATH placeholder in bin/onefite\n" unless $count == 1;
+' "$path_file"
 
 stage="$scratch/package"
 root="$stage$target"
 mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/share/doc/onefite-rakupp" "$stage/usr/share/man/man1"
 mkdir -p "$root/bin" "$root/etc/OFE/default" "$root/share/engine-sources"
+install -m 644 /dev/null "$root/etc/package-layout"
+install -m 644 "$source_tree/etc/OFE/default/aliases.json" "$root/etc/aliases.json"
+jq -e 'type == "object" and has("2exp")' "$root/etc/aliases.json" > /dev/null
 (
     cd "$scratch/src"
     "$rakupp" "--$mode" --standalone -Ilib "-Iinst#$store" bin/onefite -o "$root/bin/onefite-rakupp"
