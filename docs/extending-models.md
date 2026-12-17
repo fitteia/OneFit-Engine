@@ -93,8 +93,8 @@ manual `git diff`/test pass afterward for anything non-trivial):
 onefite upgrade --systemd-daemon --merge-site=site
 ```
 
-Both examples regenerate the systemd unit. Repeat custom bind options
-when upgrading an existing service. See [source service settings](service.md#rakudo-source-install).
+Both examples regenerate the systemd unit with the existing bind
+settings. See [source service settings](service.md#rakudo-source-install).
 
 Resolve conflicts in the registration and metadata files carefully,
 rebuild, and rerun tests.

@@ -45,14 +45,19 @@ Use `onefite --help`/`onefite man` for the current signature.
 ### Preserve source service settings
 
 `onefite-raku upgrade -d` invokes `INSTALL -d` and restarts
-`onefite.service`. Both commands write the supplied address and port
-into the unit, with defaults of `127.0.0.1` and `8142`. Repeat custom
-options on upgrades. For example, to keep an existing `0.0.0.0:8142`
-binding on a trusted, firewalled network:
+`onefite.service`. Both commands keep the existing service address and
+port when those options are omitted, including an existing
+`0.0.0.0:8142` binding.
 
 ```bash
-onefite-raku upgrade -d --ip=0.0.0.0 --port=8142 --allow-public
+onefite-raku upgrade -d
 ```
+
+A `NOTICE` means the upgrade kept a non-loopback address and applied
+`--allow-public` to preserve access. When you explicitly select a
+non-loopback `--ip`, pass `--allow-public` as well. A fresh install
+prints a `NOTE` explaining the default loopback binding at
+`127.0.0.1:8142`.
 
 ### Debian package upgrades
 

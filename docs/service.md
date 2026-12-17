@@ -45,22 +45,24 @@ onefite service stop
 
 ### Rakudo source install
 
-Install the unit with the desired address and port:
+Use the command that matches how you install or upgrade:
 
 ```bash
-./INSTALL --systemd-daemon --ip=127.0.0.1 --port=8142
+./INSTALL -d
+onefite-raku upgrade -d
 ```
 
-The installer writes these arguments into
-`/etc/systemd/system/onefite.service`. A bare `INSTALL -d` or
-`onefite-raku upgrade -d` writes `127.0.0.1:8142` even if an earlier unit
-used another address or port. For an existing `0.0.0.0:8142` service on a
-trusted, firewalled network, use the corresponding command:
+The installer writes the service settings into
+`/etc/systemd/system/onefite.service`. On an upgrade, omitted `--ip` and
+`--port` values come from the existing unit or running service. An
+existing `0.0.0.0:8142` binding therefore stays in place. If the upgrade
+keeps a non-loopback address, a `NOTICE` explains that it also retains
+network access by applying `--allow-public`.
 
-```bash
-./INSTALL -d --ip=0.0.0.0 --port=8142 --allow-public
-onefite-raku upgrade -d --ip=0.0.0.0 --port=8142 --allow-public
-```
+On a fresh install, a `NOTE` explains that the service defaults to
+`127.0.0.1:8142`, which is reachable only from the same machine. Pass
+`--ip` or `--port` to change those settings. An explicitly requested
+non-loopback address requires `--allow-public`.
 
 Start or restart the configured unit:
 
@@ -71,8 +73,8 @@ sudo systemctl restart onefite
 ```
 
 The CLI reloads systemd, enables the unit, and restarts it with the unit's
-settings. Pass address and port options to `INSTALL` or `upgrade` when
-regenerating the unit.
+settings. To change the bind address or port, pass the corresponding
+option to `INSTALL -d` or `upgrade -d`.
 
 ### Debian package
 

@@ -71,12 +71,13 @@ Continue with the [getting-started tutorial](docs/getting-started.md).
 
 ## Web service settings
 
-The HTTP service defaults to `127.0.0.1:8142`. For a Rakudo source
-install, `INSTALL -d` and `onefite-raku upgrade -d` rewrite
-`onefite.service` using the options you pass. To retain an existing
-non-loopback bind, repeat `--ip`, `--port`, and `--allow-public` on
-each install or upgrade. See the [service examples](docs/service.md#rakudo-source-install)
-and [security guide](docs/security.md).
+For a fresh Rakudo source install, `INSTALL -d` sets up the HTTP service
+at `127.0.0.1:8142` and prints a `NOTE` explaining the defaults. On an
+existing installation, `INSTALL -d` and `onefite-raku upgrade -d` keep
+the service address and port unless you override them. A `NOTICE`
+identifies an existing non-loopback address kept during the upgrade.
+See the [service examples](docs/service.md#rakudo-source-install) and
+[security guide](docs/security.md).
 
 The `onefite-rakupp` Debian package uses its own unit and reads
 `/etc/default/onefite-rakupp`. Package upgrades preserve local edits to

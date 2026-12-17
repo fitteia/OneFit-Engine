@@ -86,9 +86,11 @@ onefite start-web-engine --ip=127.0.0.1 --port=8142
 
 ## Remote deployment requirements
 
-Binding to a non-loopback address requires `--allow-public`, or
-`ALLOW_PUBLIC=--allow-public` in the packaged service's settings file.
-The service logs a warning when started this way. The hostname check
+An explicitly requested non-loopback address requires `--allow-public`,
+or `ALLOW_PUBLIC=--allow-public` in the packaged service's settings file.
+A source upgrade that keeps an existing non-loopback address applies
+`--allow-public` and prints a `NOTICE`. The service logs a warning
+when it starts on a non-loopback address. The hostname check
 rejects unknown HTTP hosts to prevent DNS rebinding. Client authentication
 belongs at the gateway. See [service settings](service.md#systemd-operation).
 
