@@ -10,6 +10,7 @@ use Test;
 
 # INSTALL (makefile) puts the install path here; run from a checkout, it is the checkout itself.
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 
 my $workfolder="/tmp/OneFit-Engine-test";
 $workfolder.IO.mkdir unless $workfolder.IO.d;
@@ -37,7 +38,7 @@ my $cpu = %cpus{ shell("uname -a",:out).out.slurp(:close).words.tail( $OS.contai
 sub minuit-limit {
     my $rec = "{ OFE-PATH }/etc/engine.json".IO;
     return +$0 if $rec.e and $rec.slurp ~~ / '"max_params"' \s* ':' \s* (\d+) /;
-    my $inc = "{ OFE-PATH }/../minuit/minuit/d506cm.inc".IO;
+    my $inc = minuit-inc().IO;
     return +$0 if $inc.e and $inc.slurp ~~ / 'MNI=' (\d+) /;
     0
 }

@@ -1,5 +1,7 @@
 unit module OneFit;
 
+use OneFit::Path;
+
 use OneFit::Engine::Parameters;
 use OneFit::Engine::Axes;
 use OneFit::Engine::Titles;
@@ -561,8 +563,8 @@ class Engine is export {
 			# before engine.pl - the minuit checkout's d506cm.inc. Unknown
 			# (neither there): the check is skipped, with a note.
 			my $MAX = 0;
-			my $rec = "{ ::('OFE-PATH') }/etc/engine.json".IO;
-			my $inc = "{ ::('OFE-PATH') }/../minuit/minuit/d506cm.inc".IO;
+			my $rec = "{ ofe-path() }/etc/engine.json".IO;
+			my $inc = minuit-inc().IO;
 			if $rec.e and $rec.slurp ~~ / '"max_params"' \s* ':' \s* (\d+) / { $MAX = +$0 }
 			elsif $inc.e and $inc.slurp ~~ / 'MNI=' (\d+) / { $MAX = +$0 }
 			else { note "===> MINUIT's parameter limit is unknown (no etc/engine.json or minuit/d506cm.inc) - not checked" }

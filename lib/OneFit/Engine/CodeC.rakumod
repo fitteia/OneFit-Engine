@@ -1,5 +1,7 @@
 unit module OneFit::Engine::CodeC;
 
+use OneFit::Path;
+
 class template is export {
     has $.head = q:to/EOT/;
 #include <math.h>
@@ -255,7 +257,7 @@ END
     
     method compile (Bool :$quiet) {
 #	my $path = ::('OFE-PATH').subst("rakumod/OFE","");
-	my $path = ::('OFE-PATH');
+	my $path = ofe-path();
 	"$!path/compile.log".IO(:e).unlink;
 	my $fho = open :a, "$!path/compile.log";
 	my $proc = run 'make', "ROOT=$path", '-f', "$path/etc/OFE/default/makefile", 'gfitn', :cwd(~$!path), :out($fho), :err($fho);

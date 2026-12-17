@@ -1,5 +1,7 @@
 unit module OneFit::Engine::Archive;
 
+use OneFit::Path;
+
 use JSON::Fast;
 
 # The files a shell would expand PATTERN to, a '*' in its last part matching
@@ -30,7 +32,7 @@ class HistoryLog is export {
 	has $.file is rw;
 	has %!arch;
 
-	submethod BUILD (:$!path = ::('OFE-PATH') ~ "/../log/arc", :$!file = "HistoryLog.json") {
+	submethod BUILD (:$!path = archive-dir(), :$!file = "HistoryLog.json") {
 		$!path.IO.mkdir unless $!path.IO.d;
 		%!arch = from-json( "$!path/$!file".IO.slurp ).Hash.Slip if "$!path/$!file".IO.e;
 	}

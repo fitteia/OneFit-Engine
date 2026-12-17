@@ -6,6 +6,7 @@ use Test;
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
 use lib OFE-PATH ~ '/lib';
 use OneFit;
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 
 # All.pdf is joined by plot-go -merge; pdftk is only the fallback for a
 # plot-go without -merge (older than v1.2.0) or none. Stand-ins for both

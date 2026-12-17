@@ -11,6 +11,7 @@ use Test;
 
 # INSTALL (makefile) puts the install path here; run from a checkout, it is the checkout itself.
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 
 my $workfolder="/tmp/OneFit-Engine-test";
 $workfolder.IO.mkdir unless $workfolder.IO.d; # INSTALL creates it; so does a run on its own
@@ -32,7 +33,7 @@ $time = now;
 sub minuit-limit {
     my $rec = "{ OFE-PATH }/etc/engine.json".IO;
     return +$0 if $rec.e and $rec.slurp ~~ / '"max_params"' \s* ':' \s* (\d+) /;
-    my $inc = "{ OFE-PATH }/../minuit/minuit/d506cm.inc".IO;
+    my $inc = minuit-inc().IO;
     return +$0 if $inc.e and $inc.slurp ~~ / 'MNI=' (\d+) /;
     0
 }
@@ -47,6 +48,6 @@ is "$workfolder/hybrid.json".IO.e, True, "hybrid fit finish ok! ({ now -$time } 
 nok "$workfolder/hybrid.json".IO.slurp.contains('ResultsFitType'), 'a fit drops the Save-as ResultsFitType note';
 
 $time = now;
-shell("{ ::('OFE-PATH') }/../bin/pdf2mp4 All.mp4 All.pdf > pdf2mp4.log 2>&1",:cwd("$workfolder"));
+shell("{ pdf2mp4() } All.mp4 All.pdf > pdf2mp4.log 2>&1",:cwd("$workfolder"));
 is "$workfolder/All.mp4".IO.e, True, "mp4 generate ok! ({ now -$time } s)" ;
 

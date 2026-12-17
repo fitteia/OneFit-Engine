@@ -1,6 +1,7 @@
 #!/usr/bin/env raku
 
 use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
 use JSON::Fast;
 
 my $file = $*TMPDIR.add("ofe-inverse-laplace-$*PID.dat");
@@ -12,7 +13,7 @@ $file.spurt((^16).map(-> $i {
     my $signal = 0.9*exp(-$time/$t-fast) + 0.35*exp(-$time/$t-slow);
     "$time $signal"
 }).join("\n"));
-my $proc = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace',
+my $proc = run |onefite-cmd(), 'inverse-laplace',
     '--json', '--time-unit=ms', '--min-time=0.1', '--max-time=1000',
     '--lambda=0.00001', $file.Str, :out, :err;
 my $output = $proc.out.slurp(:close);
@@ -26,13 +27,13 @@ is $block<amplitude>.elems, 96, 'the distribution uses the requested default gri
 ok $block<weightedResidualSS> < 1e-5, 'reconstructs the measured decay';
 ok $block<amplitude>.all >= 0, 'all bin amplitudes are nonnegative';
 
-my $version = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--protocol-version', :out, :err;
+my $version = run |onefite-cmd(), 'inverse-laplace', '--protocol-version', :out, :err;
 is $version.out.slurp(:close).trim, '5', 'protocol 5: recovery';
 $version.err.slurp(:close);
 
 # Uniform penalty (OFE-Go's TestInverseLaplaceUpenFlags is the twin).
 sub ilp(*@args) {
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--min-time=0.1', '--max-time=1000',
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--min-time=0.1', '--max-time=1000',
         '--lambda=0.01', |@args, $file.Str, :out, :err;
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close);
@@ -65,7 +66,7 @@ if $probe.exitcode == 0 {
     $json.spurt: to-json(%(
         Dados => "# DATA dum = 1\n# TAG = first\n# XAXIS Normal 0 10 1 1 decimal 0 \\xt\\f\{\} (s)\n$rows# DATA dum = 2\n# TAG = second\n$rows",
         Xmin => '0.00001', Xmax => '5', Ymin => '-1', Ymax => '4', Num => '50', Xname => '\\xt\\4(s)'));
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--blocks=2',
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--blocks=2',
         '--min-time=1e-5', '--max-time=10', '--lambda=0.1', "--plot-dir=$plots", '--logx', '--error-bars',
         $json.Str, :out, :err;
     my %r = from-json($p.out.slurp(:close));
@@ -94,7 +95,7 @@ if $probe.exitcode == 0 {
     LEAVE { try $audit.unlink; try { .unlink for $aplots.dir; $aplots.rmdir } }
     $audit.spurt: "# DATA dum = 1\n# TAG = audit\n# XAXIS Normal 0 1 1 1 decimal 0 t (ms)\n# XAXIS Normal 0 1 1 1 decimal 0 t (s)\n"
         ~ (^20).map({ my $x = $_ ?? 0.001 * 10 ** (3.5 * ($_ - 1) / 18) !! 0; "$x { exp(-$x/0.01) + 0.4*exp(-$x/0.5) } 0.02\n" }).join;
-    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+    $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
         '--weights=none', '--logx', '--autox', '--error-bars', '--symbol-size=1.7', "--plot-dir=$aplots", $audit.Str, :out, :err;
     %r = from-json($p.out.slurp(:close));
     $p.err.slurp(:close);
@@ -115,7 +116,7 @@ if $probe.exitcode == 0 {
     LEAVE { try { .unlink for $own.dir; $own.rmdir } }
     my $plain = (^20).map({ my $x = 0.001 * 10 ** (3 * $_ / 19); "$x { exp(-$x/0.01) + 0.4*exp(-$x/0.5) }\n" }).join;
     $own.add($_).spurt($plain) for <data-inverse-laplace-1.dat data-profile-1.dat>;
-    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+    $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
         "--plot-dir=$own", $own.add('data-inverse-laplace-1.dat').Str, :out, :err;
     %r = from-json($p.out.slurp(:close));
     my $stderr = $p.err.slurp(:close);
@@ -141,7 +142,7 @@ if $probe.exitcode == 0 {
             $ld.add("other-$n").spurt("precious $n");
             $kind eq 'hard' ?? $ld.add("other-$n").link($lp.add($n)) !! $ld.add("other-$n").symlink($lp.add($n));
         }
-        $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
             "--plot-dir=$lp", $ld.add('input.dat').Str, :out, :err;
         %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
         ok (@names.grep({ $ld.add("other-$_").slurp ne "precious $_" }) == 0), "$kind links: no file written through a link";
@@ -159,7 +160,7 @@ if $probe.exitcode == 0 {
         LEAVE { try run 'rm', '-rf', $bd.Str }
         $bp.mkdir;
         $bd.add('input.dat').spurt($plain);
-        my @args = $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4',
+        my @args = |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4',
             '--max-time=10', "--plot-dir=$bp", $bd.add('input.dat').Str;
         my $q = run |@args, :out, :err; $q.out.slurp(:close); $q.err.slurp(:close);
         $bp.add($blocked).unlink;
@@ -189,7 +190,7 @@ else {
         $d.mkdir;
         LEAVE { try { .unlink for $d.dir; $d.rmdir } }
         $d.add($name).spurt($rows);
-        my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+        my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
             "--plot-dir=$d", $d.add($name).Str, :out, :err;
         $p.out.slurp(:close);
         my $err = $p.err.slurp(:close);
@@ -204,11 +205,11 @@ else {
     my $u = $*TMPDIR.add("ofe-inverse-laplace-sigma-$*PID.dat");
     LEAVE try $u.unlink;
     $u.spurt: "1 1 0.02\n2 0.5 0\n3 0.2 0.02\n4 0.1 0.02\n";
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=0.1', '--max-time=100',
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=0.1', '--max-time=100',
         '--weights=none', $u.Str, :out, :err;
     my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
     ok %r<blocks>[0]<status> eq 'ok' && !(%r<blocks>[0]<sigma>:exists), 'unweighted, an unusable uncertainty only drops the error bars';
-    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=0.1', '--max-time=100',
+    $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=0.1', '--max-time=100',
         $u.Str, :out, :err;
     %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
     is %r<blocks>[0]<error><code>, 'invalid-uncertainty', 'weighted, it fails the block';
@@ -301,7 +302,7 @@ if $probe.exitcode == 0 {
         @sets
     }
     sub solve(*@args) {
-        my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--max-time=10', |@args, :out, :err;
+        my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--max-time=10', |@args, :out, :err;
         my $out = $p.out.slurp(:close); $p.err.slurp(:close);
         ($p.exitcode, $out)
     }
@@ -354,7 +355,7 @@ if $probe.exitcode == 0 {
         $stub.mkdir;
         $stub.add('plot-go').spurt("#!/bin/sh\ncase \"\$1\" in -version|--version) echo plot-go v9; exit 0;; esac\nexit 42\n");
         $stub.add('plot-go').chmod(0o755);
-        my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--max-time=10', '--min-time=1e-4',
+        my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--max-time=10', '--min-time=1e-4',
             "--plot-dir=$kept", $in.Str, :out, :err, :env(%*ENV, PATH => "$stub:{ %*ENV<PATH> }");
         my $r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
         my %after = $kept.dir.map({ .basename => .slurp(:bin).list.join(',') });
@@ -367,7 +368,7 @@ if $probe.exitcode == 0 {
         my $r = $sd.add("r$i.json"); $r.spurt($o); $r.Str
     });
     my $batch = $sd.add('batch');
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--stack-results', "--plot-dir=$batch", |@results, :out, :err;
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--stack-results', "--plot-dir=$batch", |@results, :out, :err;
     my $bo = $p.out.slurp(:close); $p.err.slurp(:close);
     $par = $batch.add('profiles-stack.agr-par').slurp;
     ok from-json($bo)<operation> eq 'stack' && sets($batch.add('profiles-stack')).elems == 3 &&
@@ -375,11 +376,11 @@ if $probe.exitcode == 0 {
         'stack: one stack from saved results across files';
     my ($oc, $other) = solve('--min-time=1e-3', stack-input($sd.add('other'), '1e4').Str);
     $sd.add('other.json').spurt($other);
-    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--stack-results', "--plot-dir=$batch", @results[0], $sd.add('other.json').Str, :out, :err;
+    $p = run |onefite-cmd(), 'inverse-laplace', '--stack-results', "--plot-dir=$batch", @results[0], $sd.add('other.json').Str, :out, :err;
     $p.out.slurp(:close);
     ok $p.exitcode != 0 && $p.err.slurp(:close).contains('grid'), 'stack: results on different grids are refused';
     for (('--stack-results', @results[0]), ('--stack-results', "--plot-dir=$batch", '--lambda=1', @results[0]), ('--stack-by=2', '--lambda=1', '--min-time=1', @results[0])) -> @bad {
-        $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', |@bad, :out, :err;
+        $p = run |onefite-cmd(), 'inverse-laplace', |@bad, :out, :err;
         $p.out.slurp(:close); $p.err.slurp(:close);
         isnt $p.exitcode, 0, "stack: refused: @bad[0..*-2]";
     }
@@ -398,7 +399,7 @@ else {
     my $in = $dir.add('up.dat');
     $in.spurt: "# DATA f T = 1e6 1\n# TAG = up\n" ~ (^40).map({ my $x = 1e-4 * 10 ** (5 * $_ / 39); "$x { 2 * (1 - exp(-$x / 0.01)) }\n" }).join;
     my @plot = $probe.exitcode == 0 ?? ("--plot-dir={$dir.add('plots')}",) !! ();
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
         '--recovery=on', |@plot, ~$in, :out, :err;
     my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
     ok %r<settings><recovery> eq 'on' && %r<settings><baseline>, 'recovery: with a baseline';
@@ -414,7 +415,7 @@ else {
         ok @ys.elems > 1 && @ys[0] < 0.1 && @ys[*-1] > 1.9, 'recovery: the drawn curve rises';
     }
     else { skip 'plot-go not on PATH', 1 }
-    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+    $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
         '--recovery=on', '--baseline=false', ~$in, :out, :err;
     $p.out.slurp(:close);
     ok $p.exitcode != 0 && $p.err.slurp(:close).contains('--recovery'), 'recovery: --baseline=false refused';
@@ -431,7 +432,7 @@ else {
             my $x = 1e-4 * 10 ** (5 * $_ / 39);
             "$x { $rising ?? 2.5 - 2 * exp(-$x / 0.01) !! 0.5 + 2 * exp(-$x / 0.01) }\n" }).join
     }).join;
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
         '--baseline', '--recovery=auto', ~$in, :out, :err;
     my %r = from-json($p.out.slurp(:close)); $p.err.slurp(:close);
     for (False, True, False).kv -> $k, $want {
@@ -440,7 +441,7 @@ else {
         ok ?%b<recovery> == $want && abs(%b<baseline> - ($want ?? 2.5 !! 0.5)) <= 0.02 && abs(log10(%r<grid>[$peak] / 0.01)) <= 0.1,
             "recovery auto: block {$k + 1} {$want ?? 'rising' !! 'decaying'}";
     }
-    $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
+    $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--min-time=1e-4', '--max-time=10',
         '--recovery=yes', ~$in, :out, :err;
     $p.out.slurp(:close); $p.err.slurp(:close);
     isnt $p.exitcode, 0, 'recovery: off, on or auto only';
@@ -464,7 +465,7 @@ else {
     $in.spurt: (('# DATA f = 1', 1e-4), ('# DATA f = 2', 1e-3)).map(-> ($head, $t0) {
         "$head\n" ~ (^30).map({ my $x = $t0 * 10e0 ** ($_ / 10); "$x {0.5 * exp(-$x / 0.01) + 0.5 * exp(-$x / 0.2)}" }).join("\n") ~ "\n"
     }).join("\n");
-    my $p = run $*EXECUTABLE, '-Ilib', 'bin/onefite', 'inverse-laplace', '--lambda=0.01', '--penalty=curvature', '--min-time=1e-5', '--max-time=10', $in.Str, :out, :err;
+    my $p = run |onefite-cmd(), 'inverse-laplace', '--lambda=0.01', '--penalty=curvature', '--min-time=1e-5', '--max-time=10', $in.Str, :out, :err;
     my $out = $p.out.slurp(:close); $p.err.slurp(:close);
     my %r = from-json($out);
     my @g = %r<grid>.List;

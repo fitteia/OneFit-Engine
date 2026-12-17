@@ -1,9 +1,11 @@
 #!/usr/bin/env raku
 
 use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
 
 # INSTALL puts the install path here; otherwise use this checkout.
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 
 # --remove-outliers needs the plots (the points to remove are chosen looking
 # at them): with --no-plot the fit stops with that message - in both fit
@@ -18,7 +20,7 @@ my $function = 'y(x,a:0,b:1)=a+b*x';
 my $message = '--remove-outliers requires visual inspection, thus --plot';
 
 sub onefite(*@args) {
-    my $proc = run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", |@args,
+    my $proc = run |onefite-cmd(OFE-PATH), |@args,
         :cwd(~$root), :out, :err;
     my $out = $proc.out.slurp(:close);
     my $err = $proc.err.slurp(:close);

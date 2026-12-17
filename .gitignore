@@ -1,6 +1,7 @@
 MANIFEST.site
 # built by INSTALL (engine libraries, headers, site tools, Raku precompilation)
 lib/.precomp/
+t/lib/.precomp/
 lib/*.h
 lib/*.a
 lib/*.dat

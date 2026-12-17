@@ -5,6 +5,7 @@ use Test;
 
 # INSTALL (makefile) puts the install path here; run from a checkout, it is the checkout itself.
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 
 my $workfolder="/tmp/OneFit-Engine-test";
 $workfolder.IO.mkdir unless $workfolder.IO.d; # INSTALL creates it; so does a run on its own

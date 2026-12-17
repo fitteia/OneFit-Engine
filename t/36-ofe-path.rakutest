@@ -1,0 +1,171 @@
+use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
+
+# INSTALL puts the install path here; otherwise use this checkout.
+our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
+
+# Where OneFit-Engine finds its files (OneFit::Path):
+# - the engine root is the installed one, or --ofe-path DIR; never the
+#   OFE_PATH environment variable, which is OFE-Go's (its .deb exports
+#   OFE_PATH=/opt/onefite-go in every login shell, its GUI unit sets it for
+#   every program the GUI starts);
+# - source layout (an INSTALL tree): C, aliases, log, pdf2mp4 beside the root;
+# - package layout (etc/package-layout, the compiled onefite-rakupp):
+#   everything inside the root, the log and archive in the user's home.
+
+plan 29;
+
+my $tmp = "/tmp/OneFit-Engine-test-ofe-path-$*PID".IO;
+$tmp.mkdir;
+END { run 'rm', '-rf', ~$tmp if $tmp.d }
+
+sub onefite(*@args, :%env) {
+    my %e = %*ENV;
+    %e{.key} = .value for %env;
+    %e<OFE_PATH>:delete unless %env<OFE_PATH>:exists;
+    my $p = run |onefite-cmd(OFE-PATH), |@args, :out, :err, env => %e;
+    my $out = $p.out.slurp(:close);
+    my $err = $p.err.slurp(:close);
+    $p.exitcode, $out.lines.List, $err
+}
+
+# ---- the library -------------------------------------------------------
+{
+    my $src = $tmp.add('src/OneFit-Engine').Str;
+    $src.IO.mkdir;
+    set-ofe-path($src);
+    is ofe-layout(), 'source', 'library: a tree without etc/package-layout is the source layout';
+    is (aliases-file(), pdf2mp4(), log-dir(), archive-dir(), service-log(), minuit-inc()).join('|'),
+        ("$src/../etc/aliases.json", "$src/../bin/pdf2mp4", "$src/../log", "$src/../log/arc",
+         "$src/../log/onefite", "$src/../minuit/minuit/d506cm.inc").join('|'),
+        '... aliases, pdf2mp4, log, archive, service log, MINUIT include beside the root';
+    is c-code-root(), "$src/C", '... no C sources anywhere: <root>/C, as before';
+    "$src/../C".IO.mkdir;
+    is c-code-root(), "$src/../C", '... ../C when it exists (what INSTALL makes)';
+
+    my $pkg = $tmp.add('pkg').Str;
+    "$pkg/etc".IO.mkdir;
+    "$pkg/etc/package-layout".IO.spurt: '';
+    set-ofe-path($pkg);
+    is ofe-layout(), 'package', 'library: etc/package-layout is the package layout';
+    is (aliases-file(), pdf2mp4(), c-code-root(), minuit-inc()).join('|'),
+        ("$pkg/etc/aliases.json", "$pkg/bin/pdf2mp4", "$pkg/src/c-code", "$pkg/src/minuit/minuit/d506cm.inc").join('|'),
+        '... aliases, pdf2mp4, C sources and MINUIT inside the root';
+    is (log-dir(), archive-dir()).join('|'),
+        ("$*HOME/.local/share/onefite-rakupp/log", "$*HOME/.local/share/onefite-rakupp/log/arc").join('|'),
+        '... log and archive in the user\'s home, never in the root';
+
+    set-ofe-path($src);
+    is ofe-layout(), 'source', 'library: the layout is decided again for a new root';
+    set-ofe-path(OFE-PATH);
+    is ofe-path(), OFE-PATH, 'library: back to this tree';
+}
+
+# ---- onefite path: the installed root, unchanged -----------------------
+my ($code, $lines, $err) = onefite('path');
+is $code, 0, 'onefite path: runs' or diag $err;
+my $root = @$lines[0] // '';
+my $package = "$root/etc/package-layout".IO.e;
+if %*ENV<ONEFITE_TEST_BIN> {
+    pass "onefite path: the compiled program's own root ($root)";
+}
+else {
+    is $root, OFE-PATH, 'onefite path: this tree';
+}
+if $package {
+    my $state = "$*HOME/.local/share/onefite-rakupp/log";
+    is-deeply @$lines.List, ($root, "$root/t", "$root/examples", "$root/lib", "$root/bin", "$root/bin",
+        $state, "$root/src/c-code", "$root/etc", "$state/arc"),
+        '... the package layout\'s lines';
+}
+else {
+    is-deeply $lines[|(0..6), 8, 9].List, ($root, "$root/t", "$root/examples", "$root/lib", "$root/bin",
+        "$root/../bin", "$root/../log", "$root/../etc", "$root/../log/arc"),
+        '... the same lines as before OneFit::Path (root, t, examples, lib, bin, ../bin, ../log, ../etc, ../log/arc)';
+}
+ok @$lines[7].starts-with($root), '... the C sources under or beside the root' or diag @$lines[7];
+
+# ---- OFE_PATH is OFE-Go's: never read ----------------------------------
+for '/opt/onefite-go', $tmp.add('elsewhere').Str -> $other {
+    my ($c, $l, $e) = onefite('path', env => %(OFE_PATH => $other));
+    is-deeply @$l.List, @$lines.List, "OFE_PATH=$other: the same lines" or diag $e;
+}
+
+# ---- --ofe-path DIR ----------------------------------------------------
+my $src = $tmp.add('tree/OneFit-Engine').Str;
+"$src/t".IO.mkdir;
+"$src/../C".IO.mkdir;
+my ($c1, $l1, $e1) = onefite('path', "--ofe-path=$src");
+is-deeply @$l1.List, ($src, "$src/t", "$src/examples", "$src/lib", "$src/bin", "$src/../bin",
+    "$src/../log", "$src/../C", "$src/../etc", "$src/../log/arc"),
+    '--ofe-path=DIR: every path from DIR, in the source layout' or diag $e1;
+my ($c2, $l2, $e2) = onefite('--ofe-path', $src, 'path');
+is-deeply @$l2.List, @$l1.List, '--ofe-path DIR, before the command: the same' or diag $e2;
+my ($c3, $l3, $e3) = onefite('path', '--archive', "--ofe-path=$src", env => %(OFE_PATH => '/opt/onefite-go'));
+is-deeply @$l3.List, ("$src/../log/arc",), '--ofe-path with OFE_PATH set: --ofe-path wins, OFE_PATH ignored' or diag $e3;
+
+my $pkg = $tmp.add('package').Str;
+"$pkg/etc".IO.mkdir;
+"$pkg/etc/package-layout".IO.spurt: '';
+my $home = $tmp.add('home').Str;
+$home.IO.mkdir;
+my ($c4, $l4, $e4) = onefite('path', "--ofe-path=$pkg", env => %(HOME => $home));
+is-deeply @$l4.List, ($pkg, "$pkg/t", "$pkg/examples", "$pkg/lib", "$pkg/bin", "$pkg/bin",
+    "$home/.local/share/onefite-rakupp/log", "$pkg/src/c-code", "$pkg/etc", "$home/.local/share/onefite-rakupp/log/arc"),
+    '--ofe-path=DIR of a package: inside DIR, the log and archive in HOME' or diag $e4;
+
+# the package has no zef: --version names the package and its root
+copy OFE-PATH ~ '/META6.json', "$pkg/META6.json";
+my ($cv, $lv, $ev) = onefite('--version', "--ofe-path=$pkg", env => %(PATH => '/usr/bin:/bin', HOME => $home));
+ok $cv == 0 && $lv.join("\n").contains("(onefite-rakupp package, $pkg)"), '--version in the package layout: no zef, names the root' or diag "$cv {$lv.join("\n")} $ev";
+
+my ($c5, $l5, $e5) = onefite('path', "--ofe-path={$tmp.add('missing')}");
+ok $c5 == 2 && $e5.contains('is not a folder'), '--ofe-path of a missing folder: refused' or diag "$c5 $e5";
+my ($c6, $l6, $e6) = onefite('path', '--ofe-path');
+ok $c6 == 2 && $e6.contains('needs a folder'), '--ofe-path without a folder: refused' or diag "$c6 $e6";
+
+# ---- a real fit with OFE_PATH pointing elsewhere -----------------------
+my $w = $tmp.add('fit');
+$w.mkdir;
+$w.add('q.dat').spurt: "1 3.1 0.1\n2 4.9 0.1\n3 7.2 0.1\n4 8.8 0.1\n5 11 0.1\n";
+sub fit(%env) {
+    my %e = %*ENV;
+    %e{.key} = .value for %env;
+    %e<OFE_PATH>:delete unless %env<OFE_PATH>:exists;
+    my $p = run |onefite-cmd(OFE-PATH), 'fit', 'y(x,a:1,b:1)=a+b*x', 'q.dat', '--reduced-chi2', '--no-plot',
+        :cwd(~$w), :out, :err, env => %e;
+    my $out = $p.out.slurp(:close) ~ $p.err.slurp(:close);
+    $p.exitcode, $out
+}
+my ($fc1, $fo1) = fit(%());
+is $fc1, 0, 'a fit: runs' or diag $fo1;
+my ($fc2, $fo2) = fit(%(OFE_PATH => $tmp.add('elsewhere').Str));
+is $fc2, 0, 'a fit with OFE_PATH set elsewhere: runs (this tree\'s engine)' or diag $fo2;
+sub fit-line($o) { $o.lines.first(*.starts-with('q, ')) // '' }
+ok fit-line($fo1) ne '', '... the result line' or diag $fo1;
+is fit-line($fo2), fit-line($fo1), '... and the same result';
+
+# ---- make set: the install path goes into every OFE-PATH constant -------
+if %*ENV<ONEFITE_TEST_BIN> {
+    skip 'make set: a source-tree check, not for the compiled program', 3;
+}
+else {
+    my $m = $tmp.add('set/OneFit-Engine');
+    for 'bin', 't', 'examples/command-line', 'etc/OFE/default' { $m.add($_).mkdir }
+    copy OFE-PATH ~ '/makefile', $m.add('makefile');
+    copy OFE-PATH ~ '/bin/onefite', $m.add('bin/onefite');
+    copy OFE-PATH ~ '/etc/OFE/default/makefile', $m.add('etc/OFE/default/makefile');
+    my @t = dir(OFE-PATH ~ '/t', test => /'.rakutest' $/);
+    copy $_, $m.add("t/{.basename}") for @t;
+    my @me = dir(OFE-PATH ~ '/examples/command-line', test => /'.me' $/);
+    copy $_, $m.add("examples/command-line/{.basename}") for @me;
+    my $p = run 'make', '-s', '-C', ~$m, 'set', "MROOT={$m}", :out, :err;
+    my $err = $p.err.slurp(:close); $p.out.slurp(:close);
+    is $p.exitcode, 0, 'make set: runs' or diag $err;
+    my @files = ($m.add('bin/onefite'), |dir($m.add('t'), test => /'.rakutest' $/), |dir($m.add('examples/command-line'), test => /'.me' $/));
+    my @with = @files.grep({ .slurp ~~ /'constant OFE-PATH'/ });
+    my @wrong = @with.grep({ .slurp.lines.first(/'constant OFE-PATH'/).contains("%OFE-PATH%") || !.slurp.contains(~$m) });
+    ok @with >= 20, "make set: {+@with} files declare OFE-PATH";
+    is @wrong.map(*.basename).join(' '), '', '... each now holds the install folder';
+}

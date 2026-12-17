@@ -1,5 +1,7 @@
 unit module OneFit::Engine::Functions;
 
+use OneFit::Path;
+
 use OneFit::Engine::CodeC;
 
 # C expression tokens. Numbers, string literals, and comments are consumed
@@ -61,21 +63,24 @@ sub header-declared-names(Str:D $header) is export {
 # <root>/include and the -I directories and -include files of
 # <root>/etc/extensions.mk - the headers the generated C is compiled with.
 my %header-names;
+# The .h files under $d, at any depth, added to @files. At module level, not
+# nested in header-names: Rakupp compiles a nested recursive sub wrongly.
+sub add-header-dir(@files, IO::Path $d) {
+    return unless $d.d;
+    for $d.dir -> $e { $e.d ?? add-header-dir(@files, $e) !! ($e.extension eq 'h' && @files.push($e)) }
+}
+
 sub header-names(Str $root --> Set:D) is export {
     return set() unless $root && $root.IO.d;
     %header-names{$root} //= do {
         my @files;
-        sub add-dir(IO::Path $d) {
-            return unless $d.d;
-            for $d.dir -> $e { $e.d ?? add-dir($e) !! ($e.extension eq 'h' && @files.push($e)) }
-        }
-        add-dir("$root/include".IO);
+        add-header-dir(@files, "$root/include".IO);
         my $mk = "$root/etc/extensions.mk".IO;
         if $mk.f {
             for $mk.lines.grep(/^ \h* EXTERNAL_MODEL_INCLUDES/) -> $line {
                 my @w = $line.words;
                 for @w.kv -> $i, $w {
-                    if $w.starts-with('-I') && $w.chars > 2 { add-dir($w.substr(2).IO) }
+                    if $w.starts-with('-I') && $w.chars > 2 { add-header-dir(@files, $w.substr(2).IO) }
                     elsif $w eq '-include' && @w[$i + 1] { @files.push: @w[$i + 1].IO }
                 }
             }
@@ -178,7 +183,7 @@ class Function is export {
         my @aux-names = @aux.map({ .match(/^ \h* '*'* \h* (<&identifier>)/)[0] // '' })>>.Str;
         my $common = BUILTINS ∪ set($t, "Matrix_$t", |(0..$data-columns).map({ "{$t}_$_" }),
             |@aux-names, |<OFE_USER_NPARS OFE_HYBRID_NPARS OFE_HYBRID_J>)
-            ∪ header-names((try ::('OFE-PATH')) // Str);
+            ∪ header-names(ofe-path());
         my $scope = $common ∪ set($x, |@!parameters, |<par mode par_names nnames af>);
         my $location = "model expression (sub-function {$!No - 1})";
         if $!IS-NODE1 {

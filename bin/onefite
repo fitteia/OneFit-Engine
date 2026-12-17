@@ -536,6 +536,14 @@ Each item below notes, in parentheses, which commands accept it: C<create>,
 C<random>, C<fit-expr> (C<fit FUNCTION ...>), C<fit-file> (C<fit INPUT-FILE>),
 and C<plot>.
 
+=head2 Engine root
+
+=item C<--ofe-path=DIR>, C<--ofe-path DIR> - use the OneFit-Engine tree in
+DIR instead of the installed one, for this run and every C<onefite> it
+starts (parallel fits, conversions). I<(every command)> The installed tree
+is the default. The C<OFE_PATH> environment variable belongs to OFE-Go and
+is never read.
+
 =head2 Data import and model creation
 
 =item C<--dl>, C<--data-label>, C<--data-labels=TEXT> - supply labels and
@@ -691,6 +699,12 @@ files include the installed C<C/META-C.json>, the installed C<aliases.json>,
 an optional local C<./aliases.json>, the service log (C<onefite path --log>),
 and the fit archive directory (C<onefite path --archive>).
 
+An installed OneFit-Engine tree keeps its C sources, C<aliases.json>, log
+and C<pdf2mp4> beside the tree (F<../C>, F<../etc>, F<../log>, F<../bin>).
+The compiled package (C<onefite-rakupp>) keeps them inside its own root,
+marked by F<etc/package-layout>, and writes its log and archive under
+F<~/.local/share/onefite-rakupp/log>.
+
 =ENVIRONMENT
 
 =item C<ONEFITE_NO_PARALLEL> - set to C<1> internally by C<--no-parallel> on
@@ -840,6 +854,7 @@ use OneFit::Engine::Stpfiles;
 use OneFit::Engine::Import;
 use OneFit::Engine::Archive;
 use OneFit::Batch;
+use OneFit::Path;
 use OneFit::InverseLaplace;
 use Pod::To::Text;
 use Pod::To::Man;
@@ -852,6 +867,35 @@ use JSON::Fast;
 
 my %*SUB-MAIN-OPTS =  :named-anywhere, :allow-no, :bundling ;
 
+# --ofe-path DIR (or --ofe-path=DIR), anywhere on the command line: this
+# run's engine root instead of the installed one (OFE-PATH). Taken out
+# before MAIN sees the arguments, and passed on to every onefite this run
+# starts (self-command). The OFE_PATH environment variable is OFE-Go's and
+# is never read here.
+my $ofe-path-option;
+{
+	my @rest;
+	my $i = 0;
+	while $i < @*ARGS {
+		my $a = @*ARGS[$i];
+		if $a eq '--ofe-path' {
+			if $i + 1 >= @*ARGS { note "onefite: --ofe-path needs a folder"; exit 2 }
+			$ofe-path-option = @*ARGS[$i + 1];
+			$i += 2;
+			next;
+		}
+		if $a.starts-with('--ofe-path=') { $ofe-path-option = $a.substr(11); $i++; next }
+		@rest.push($a);
+		$i++;
+	}
+	@*ARGS = @rest;
+	if $ofe-path-option.defined {
+		$ofe-path-option = $ofe-path-option.IO.absolute.Str;
+		unless $ofe-path-option.IO.d { note "onefite: --ofe-path $ofe-path-option is not a folder"; exit 2 }
+	}
+}
+set-ofe-path($ofe-path-option // OFE-PATH);
+
 # `onefite fit '#alias,d1.dat,d2.dat'` - one packed fit alone - is the
 # ordinary `onefite fit '#alias' d1.dat d2.dat`; several complete fits are
 # parallel fits (the MAIN('fit', *@fits ...) below).
@@ -862,23 +906,7 @@ if @*ARGS && @*ARGS[0] eq 'fit' {
 
 proto MAIN(|) { * };
 
-# Resolves the C-code root, checked in order:
-#   1. OFE-PATH/../C - the real INSTALL script's own sibling convention,
-#      confirmed unchanged since before the C sources were split into
-#      their own onefite-c-code repo. What every real install actually has.
-#   2. OFE-PATH/C
-#   3. OFE-PATH/src/c-code - NOT a real raku/INSTALL convention at all;
-#      this is onefite-go's own doctor --install dev-build layout. Kept
-#      only so this command still works against a doctor --install tree
-#      (e.g. this project's own dev sandbox) without extra scaffolding -
-#      never reached on a real install, where #1 always resolves first.
-sub c-code-root() {
-    for "/../C", "/C", "/src/c-code" -> $candidate {
-        my $path = ::('OFE-PATH') ~ $candidate;
-        return $path if $path.IO.d;
-    }
-    return ::('OFE-PATH') ~ "/C";
-}
+# The C-code root: c-code-root() in OneFit::Path.
 
 # The model catalog: META-CATALOG.json (the base catalog plus every installed
 # extension's functions, written by onefite-c-code's `make extensions`) when it
@@ -956,7 +984,7 @@ multi MAIN('inverse-laplace',
             die "--$_ draws the plots: give --plot-dir";
         }
     }
-    my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
+    my $version = from-json("{ ofe-path() }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
         :$min-time, :$max-time, :$bins, baseline => ?$baseline, :$recovery, :$weights, :$penalty, :$lambda, :$version,
         upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
@@ -1000,7 +1028,7 @@ multi MAIN (
 		# the page's header names it and its version (Pod::To::Man leaves the
 		# name empty and names Rakudo instead), and a comment stamps the
 		# source it came from (OneFit::man-source-digest, t/21-man-page)
-		my $version = from-json("{ ::('OFE-PATH') }/META6.json".IO.slurp)<version>;
+		my $version = from-json("{ ofe-path() }/META6.json".IO.slurp)<version>;
 		$txt .= subst(/^^ '.TH' \h+ \S* \h+ '1' \h+ ('"' <-["]>* '"') \N*/,
 			{ ".TH ONEFITE 1 $0 \"OneFit-Engine $version\" \"OneFit-Engine Manual\"\n"
 			  ~ ".\\\" source: { OneFit::man-source-digest($*PROGRAM.slurp) }" });
@@ -1064,13 +1092,13 @@ multi MAIN ('list','models',
 multi MAIN ('list','aliases',
       	   Bool :q(:$quiet) = False
 	   ){
-	my %aliases = from-json( "{ ::('OFE-PATH') }/../etc/aliases.json".IO.slurp ) if  "{ ::('OFE-PATH') }/../etc/aliases.json".IO.e;
+	my %aliases = from-json( aliases-file().IO.slurp ) if  aliases-file().IO.e;
 	%aliases = %aliases.Slip, from-json("{$*CWD}/aliases.json".IO.slurp).Hash.Slip  if "{$*CWD}/aliases.json".IO.e; 
  	
-	#	my $txt = "{ ::('OFE-PATH') }/../etc/aliases.json".IO.slurp  if  "{ ::('OFE-PATH') }/../etc/aliases.json".IO.e;
+	#	my $txt = aliases-file().IO.slurp  if  aliases-file().IO.e;
 	my $txt = to-json(%aliases);
 	if not $quiet {
-           say "listing aliases @  { ::('OFE-PATH') }/../etc/aliases.json"  if  "{ ::('OFE-PATH') }/../etc/aliases.json".IO.e;
+           say "listing aliases @  { aliases-file() }"  if  aliases-file().IO.e;
            say "listing aliases @ ./aliases.json"  if  "./aliases.json".IO.e;
 	   say $txt;
 	}
@@ -1105,27 +1133,27 @@ multi MAIN ('path',
 	  Bool :a(:$aliases) = False # path to aliases
       ){
       if none($src,$t,$bin,$lib,$C,$examples,$aliases,$archive) {
-      	 say ::('OFE-PATH');
-		 say ::('OFE-PATH') ~ "/t";
-		 say ::('OFE-PATH') ~ "/examples";
-		 say ::('OFE-PATH') ~ "/lib";
-		 say ::('OFE-PATH') ~ "/bin";
-		 say ::('OFE-PATH') ~ "/../bin";
-		 say ::('OFE-PATH') ~ "/../log";
+      	 say ofe-path();
+		 say ofe-path() ~ "/t";
+		 say ofe-path() ~ "/examples";
+		 say ofe-path() ~ "/lib";
+		 say ofe-path() ~ "/bin";
+		 say tools-bin-dir();
+		 say log-dir();
 	 	 say c-code-root();
-	 	 say ::('OFE-PATH') ~ "/../etc";
-	 	 say ::('OFE-PATH') ~ "/../log/arc";
+	 	 say aliases-dir();
+	 	 say archive-dir();
       }
       else {
-      	 say ::('OFE-PATH') if $src;
-		 say ::('OFE-PATH') ~ "/t" if $t;
-		 say ::('OFE-PATH') ~ "/examples" if $examples;
-		 say ::('OFE-PATH') ~ "/lib" if $lib;
-		 say ::('OFE-PATH') ~ "/../bin" if $bin;
-		 say ::('OFE-PATH') ~ "/../log" if $log;
+      	 say ofe-path() if $src;
+		 say ofe-path() ~ "/t" if $t;
+		 say ofe-path() ~ "/examples" if $examples;
+		 say ofe-path() ~ "/lib" if $lib;
+		 say tools-bin-dir() if $bin;
+		 say log-dir() if $log;
 		 say c-code-root() if $C;
-		 say ::('OFE-PATH') ~ "/../etc" if $aliases;
-		 say ::('OFE-PATH') ~ "/../log/arc" if $archive;
+		 say aliases-dir() if $aliases;
+		 say archive-dir() if $archive;
       }
 }
 
@@ -1158,18 +1186,18 @@ multi MAIN ('upgrade',
   # value after building, so d506cm.inc only still holds it for an engine
   # installed before engine.pl.
   unless $minuit.defined and $minuit > 0 {
-      my $rec = "{ ::('OFE-PATH') }/etc/engine.json".IO;
+      my $rec = "{ ofe-path() }/etc/engine.json".IO;
       if $rec.e and $rec.slurp ~~ / '"max_params"' \s* ':' \s* $<n>=(\d+) / {
           $minuit = $<n>.Int;
       }
-      elsif "{ ::('OFE-PATH') }/../minuit/minuit/d506cm.inc".IO.slurp ~~ /'MNI=' $<mni>= \d+ / {
+      elsif minuit-inc().IO.slurp ~~ /'MNI=' $<mni>= \d+ / {
           $minuit = $<mni>.Int;
       }
   }
   my $p = shell("sudo systemctl list-units | awk \'/^onefite/ \{print \$1\}\'",:out,:err); 
   shell "sudo service onefite stop" if all($systemd-daemon, !$to-user, !$p.exitcode, $p.out.slurp.Bool);
       
-  shell "cd { ::('OFE-PATH') } && ./INSTALL  { ($git) ?? '' !! '--no-git'  } { ($to-user) ?? '--to-user' !! '' } { '-/c' unless $compile } { '-d' if $systemd-daemon } { $test ?? '--test' !! '--/test' } --ip=$ip --port=$port { ($merge-site.Bool) ?? '-m=' ~ $merge-site !! '' } { '--cernlib' if $cernlib } { '--shell --shell-port=' ~ $shell-port if $shell } { '--wsl' if $wsl } { '--macos' if $macos } { '--docker' if $docker } { '--no-dpkg' unless $dpkg} --minuit=$minuit { "--extension='$extension'" if $extension.chars } { '--/default-extensions' unless $default-extensions } { '--enable-extensions=' ~ $enable-extensions if $enable-extensions } --extensions-ref='$extensions-ref' { "--extensions-transport='$extensions-transport'" if $extensions-transport.chars } ";
+  shell "cd { ofe-path() } && ./INSTALL  { ($git) ?? '' !! '--no-git'  } { ($to-user) ?? '--to-user' !! '' } { '-/c' unless $compile } { '-d' if $systemd-daemon } { $test ?? '--test' !! '--/test' } --ip=$ip --port=$port { ($merge-site.Bool) ?? '-m=' ~ $merge-site !! '' } { '--cernlib' if $cernlib } { '--shell --shell-port=' ~ $shell-port if $shell } { '--wsl' if $wsl } { '--macos' if $macos } { '--docker' if $docker } { '--no-dpkg' unless $dpkg} --minuit=$minuit { "--extension='$extension'" if $extension.chars } { '--/default-extensions' unless $default-extensions } { '--enable-extensions=' ~ $enable-extensions if $enable-extensions } --extensions-ref='$extensions-ref' { "--extensions-transport='$extensions-transport'" if $extensions-transport.chars } ";
 
   MAIN('service','start',:systemd-daemon(all($systemd-daemon,!$to-user)),ip => $ip, port => $port)
 }
@@ -1177,7 +1205,7 @@ multi MAIN ('upgrade',
 #|(onefite uninstall)
 multi MAIN ('uninstall'){
       MAIN('stop-web-engine');
-      shell "cd { ::('OFE-PATH') } && git stash && git pull && ./INSTALL -U";
+      shell "cd { ofe-path() } && git stash && git pull && ./INSTALL -U";
       exit;  
 }
 
@@ -1219,7 +1247,7 @@ multi MAIN ('service','start',
 multi MAIN ('service','stop') { MAIN('stop-web-engine'); exit }
 
 #|(onefite web service log)
-multi MAIN ('service','log') { "{ ::('OFE-PATH') }/../log/onefite".IO.slurp.say; exit }
+multi MAIN ('service','log') { service-log().IO.slurp.say; exit }
 
 #|(get onefite service PID)
 multi MAIN ('service','PID') { with shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/).words[1] { .say }; exit }
@@ -1344,7 +1372,7 @@ multi MAIN ('start-web-engine',
 		my $ip-proc = shell("ip -4 -br -j add",:out);
 		$ip = !$ip-proc.exitcode ?? from-json($ip-proc.out.slurp(:close)).tail<addr_info>.head<local> !! "127.0.0.1"; 
 	} unless $ip.so;
-	my $log-file="{ ::('OFE-PATH') }/../log/onefite";
+	my $log-file=service-log();
     my $log-fh = open($log-file, :a);
     my $application = route {
 	   get -> {
@@ -1856,13 +1884,13 @@ multi MAIN  ('create',
 	%options.push('zone-window' => $zone-window) if $zone-window.so;
 
 	@data-files = Import.new.path("$work-folder/$name").input-files(@data-files).filter-with(%options, quiet => $quiet);	
-	my %aliases = from-json( "{ ::('OFE-PATH') }/../etc/aliases.json".IO.slurp ) if  "{ ::('OFE-PATH') }/../etc/aliases.json".IO.e;
+	my %aliases = from-json( aliases-file().IO.slurp ) if  aliases-file().IO.e;
 	%aliases = %aliases.Slip, from-json("{$*CWD}/aliases.json".IO.slurp).Hash.Slip  if "{$*CWD}/aliases.json".IO.e; 
  	
     if $function.contains(/^ <ws> \w* <ws> ':' <ws>/) { 
 		my $falias = %aliases{ $function.subst(/\s*\w*\s*':'?\s*/,'').subst(/\s+/,' ') };
 		if so $falias { $function = $falias }
-		else { say "function alias not found in { ::('OFE-PATH') }/../etc/aliases.json"; say %aliases.keys;  }
+		else { say "function alias not found in { aliases-file() }"; say %aliases.keys;  }
     }
  
     my %e = parse-function($function.subst(/\n|\r/,'',:g), @data-files,$data-labels, path => "$work-folder/$name", :$fit-if, :$plot-if);
@@ -2035,7 +2063,7 @@ multi MAIN  ('fit',
 	}
 	@data-files = Import.new.path("$work-folder/$name").input-files(@data-files).filter-with(%options, quiet => $quiet);	
     
-	my %aliases = from-json( "{ ::('OFE-PATH') }/../etc/aliases.json".IO.slurp ) if  "{ ::('OFE-PATH') }/../etc/aliases.json".IO.e;
+	my %aliases = from-json( aliases-file().IO.slurp ) if  aliases-file().IO.e;
 	%aliases = %aliases.Slip, from-json("{$*CWD}/aliases.json".IO.slurp).Hash.Slip  if "{$*CWD}/aliases.json".IO.e; 
 
     if $function.contains(/^ <ws> \w* <ws> ':' <ws> \w+ | ^ <ws> '#' \w+ /) {
@@ -2044,7 +2072,7 @@ multi MAIN  ('fit',
 		else { 
 			say qq:to/MSG/;
 {'-' x 80}
-function alias not found in { ::('OFE-PATH') }/../etc/aliases.json or ./aliases.json 
+function alias not found in { aliases-file() } or ./aliases.json 
 { %aliases.keys }
 {'-' x 80}
 MSG
@@ -2148,7 +2176,7 @@ MSG
     
 	if $mpeg4 { 
 		note "===> creating All.mp4 using All.pdf";
-		run-to-log("$work-folder/$name", 'pdf2mp4.log', "{ ::('OFE-PATH') }/../bin/pdf2mp4", 'All.mp4', 'All.pdf');
+		run-to-log("$work-folder/$name", 'pdf2mp4.log', pdf2mp4(), 'All.mp4', 'All.pdf');
    	}
 
 	$engine.save($save-to) if $save-to.defined;
@@ -2339,7 +2367,7 @@ MSG
     
 	if $mpeg4 { 
 		note "===> creating All.mp4 using All.pdf";
-		run-to-log("$work-folder/$name", 'pdf2mp4.log', "{ ::('OFE-PATH') }/../bin/pdf2mp4", 'All.mp4', 'All.pdf');
+		run-to-log("$work-folder/$name", 'pdf2mp4.log', pdf2mp4(), 'All.mp4', 'All.pdf');
    	}
 
 	$engine.save($to) if $to.defined;
@@ -2399,7 +2427,7 @@ multi MAIN  ('plot',
 
 
 multi MAIN ('test','list') {
-    my $test-path=OFE-PATH ~ "/t";
+    my $test-path=ofe-path() ~ "/t";
 #    my $test-path=OFE-PATH.subst("rakumod/OFE","t");
     dir($test-path).grep(*.f).grep(/rakutest/).map( { .subst("$test-path/","",:g).say });
 }	    
@@ -2410,7 +2438,7 @@ multi MAIN ('test',
 		Bool :p(:$post-install) = True, #= post-install 
 	    Bool :verbose(:$v) = False
 	   ){
-    my $test-path=OFE-PATH ~ "/t";
+    my $test-path=ofe-path() ~ "/t";
     my $test-exitcode = 0;
 #    my $test-path=OFE-PATH.subst("rakumod/OFE","t");
 
@@ -2428,7 +2456,7 @@ multi MAIN ('test',
     else {
 		my @tests = dir($test-path).grep(*.f).grep(*.extension eq 'rakutest')
 		    .sort(*.basename).map(*.Str);
-		my $proc = run 'prove6', "-I{OFE-PATH}/lib", |@tests;
+		my $proc = run 'prove6', "-I{ofe-path()}/lib", |@tests;
 		$test-exitcode = $proc.exitcode;
     }
     run-post-install-tests(:daemon($systemd-daemon), :verbose($v)) if $post-install;
@@ -2437,11 +2465,14 @@ multi MAIN ('test',
 
 multi MAIN (Bool :v(:$version))
 {
-    my %meta = from-json( "{ ::('OFE-PATH') }/META6.json".IO.slurp );	
+    my %meta = from-json( "{ ofe-path() }/META6.json".IO.slurp );	
     my $txt = "OneFit-Engine version: "  
 			~ %meta<version> 
 			~ " "
-			~ shell("zef locate OneFit-Engine",:out).out.slurp;
+			# the compiled package has no zef: it names its root instead
+			~ (ofe-layout() eq 'package'
+				?? "(onefite-rakupp package, { ofe-path() })\n"
+				!! shell("zef locate OneFit-Engine",:out).out.slurp);
 	say $txt;
 	return $txt
 }
@@ -2466,10 +2497,10 @@ multi MAIN ('fit',
 		my %env = %*ENV;
 		my @inc = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map(*.prefix.absolute);
 		%env<RAKULIB> = @inc.join(',') if @inc;
-		my $meta = "{ ::('OFE-PATH') }/META6.json".IO;
+		my $meta = "{ ofe-path() }/META6.json".IO;
 		run-parallel-fits(@jobs, opts => %o<opts>, save-to => %o<save-to>, zip-to => %o<zip-to>,
 			:$base, :$jobs, explicit-workers => so(%_<workers>:exists || (%_<parallel>:exists && !%_<parallel>)),
-			quiet => so(%_<q> || %_<quiet>), command => ($*EXECUTABLE.absolute, $*PROGRAM-NAME), :%env,
+			quiet => so(%_<q> || %_<quiet>), command => ($*EXECUTABLE.absolute, $*PROGRAM-NAME, |($ofe-path-option.defined ?? ('--ofe-path', $ofe-path-option) !! ())), :%env,
 			engine => 'onefite-raku ' ~ ($meta.e ?? from-json($meta.slurp)<version> !! 'unknown'));
 	};
 	exit $code;
@@ -2485,7 +2516,10 @@ sub jobs-without-parallel-fits() {
 # also the condition, as an imported "# DATA" file gets it (Import).
 sub parse-function ($function, @data-files, $data-labels, Str :$path = ".", Str :$fit-if, Str :$plot-if) {
     my %e = OneFit::Engine::Grammars::Function.parse-me($function);
-    %e<FitType Num> = <Individual 100>;
+    # two assignments, not one slice: a slice assignment makes Rakupp
+    # compile the whole program for its interpreter. <100> keeps the IntStr.
+    %e<FitType> = <Individual>;
+    %e<Num> = <100>;
     my @blocks = @data-files.map({ "$path/$_".IO.lines.Array });
     my regex data-header { ^ \h* '#' \h* DATA \h+ (<-[\s=]>+) \h* '=' (.*) $ }
     my @headers = @blocks.map({ .first(/ <&data-header> /, :k) });
@@ -2804,7 +2838,8 @@ sub update-from-input-options($function is copy, %options, :$quiet = False ) {
 # Mac with onefite-go is Go's (it has no service, start-web-engine, .sav
 # output, ...).
 sub self-command() {
-	state @command = $*EXECUTABLE.absolute, $*PROGRAM-NAME.IO.absolute;
+	state @command = $*EXECUTABLE.absolute, $*PROGRAM-NAME.IO.absolute,
+		|($ofe-path-option.defined ?? ('--ofe-path', $ofe-path-option) !! ());
 	@command
 }
 sub self-shell() { self-command().map({ "'$_'" }).join(" ") }

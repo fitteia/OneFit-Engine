@@ -1,10 +1,12 @@
 #!/usr/bin/env raku
 
 use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
 use JSON::Fast;
 
 # INSTALL puts the install path here; otherwise use this checkout.
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 
 # A plain column file (no "# DATA" line) gets its block header from
 # parse-function - "# DATA dum = N" and "# TAG" - and, with --fit-if/
@@ -19,7 +21,7 @@ $root.add('own.dat').spurt: "# fit if c1<9\n1 3\n2 5\n";
 sub create(*@args) {
     my $out = $root.add('out.json');
     $out.unlink;
-    run $*EXECUTABLE, "-I{OFE-PATH}/lib", "{OFE-PATH}/bin/onefite", 'create',
+    run |onefite-cmd(OFE-PATH), 'create',
         'y(x,a:1,b:1)=a+b*x', 'p.dat', 'own.dat', '-q', "-o=$out", |@args,
         :cwd(~$root), :out, :err;
     $out.e ?? from-json($out.slurp) !! {}

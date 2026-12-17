@@ -9,6 +9,7 @@ say "Compile time: ", now - $time;
 our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
 
 use OneFit;
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 use Test;
 
 my $test-path=OFE-PATH ~ "/t";
