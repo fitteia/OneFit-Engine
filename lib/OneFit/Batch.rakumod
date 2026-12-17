@@ -340,7 +340,9 @@ sub run-parallel-fits(@jobs, :@opts, :$save-to, :$zip-to, Str :$base = '.', Int 
         $lock.protect: { $stopped = True; terminate-group($_) for %running.values }
     };
 
-    sink @jobs.race(:batch(1), :degree($par)).map: -> %j {
+    # One fit. A closure made here, not the .race block itself: Rakupp (5.12)
+    # runs a .race whose block holds a <...> word list one item at a time.
+    my &run-one = -> %j {
         my $i = %j<id> - 1;
         my &set = -> &fn { $lock.protect({ fn(%man<fits>[$i]); write() }) };
         my $fit-dir = $batch.add(%j<name>);
@@ -390,7 +392,8 @@ sub run-parallel-fits(@jobs, :@opts, :$save-to, :$zip-to, Str :$base = '.', Int 
             $line ~= "  - " ~ $error.subst("\n", ' | ', :g) if $error.defined;
             say-line($line);
         }
-    }
+    };
+    sink @jobs.race(:batch(1), :degree($par)).map: -> %j { run-one(%j) };
     $sig.close;
 
     $lock.protect: {

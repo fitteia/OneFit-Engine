@@ -645,9 +645,10 @@ class Engine is export {
 
      # How many per-block runs go at once: ONEFITE_WORKERS, else the CPUs -
      # the C engine's rule for its MIXED workers. The per-block loops are
-     # "race for (...).race(:batch(1), :degree(...))": a plain
+     # "sink (...).race(:batch(1), :degree(...)).map: {...}": a plain
      # "for (...).race" iterates serially in 6.d, and .race hands a short
      # list out as one batch of 64, so the blocks ran one after another.
+     # Not "race for": Rakupp (5.12) runs that form one block at a time.
      sub block-degree(--> Int) {
 	 # --no-parallel (ONEFITE_NO_PARALLEL) runs one block at a time, whatever
 	 # the worker budget - read as the C engine's MIXED workers read it,
@@ -771,9 +772,9 @@ class Engine is export {
 	 if ($errorbars || @outliers.so || $reduced-chi2) { @!blocks>>.set-errorbars(:on) }
 
 	 if %!engine<FitType> ~~ /Individual/ {
- 	 race for (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())) {
+ 	 sink (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())).map: {
 			self!run-block($_, "fit$_.par", "fit$_.log", "-@fitenv$_.stp", "-f", "-pg", "data$_.dat");
-		}
+		};
 		#for (1 .. @!blocks.elems).race {
 		#	shell "cd $!path; mv fit-residues-$_.res-tmp fit-residues-$_.res" ;
 		#}
@@ -822,10 +823,10 @@ EOT
 				"$!path/$name".IO.rename("$!path/{$name}-tmp");
 			}
 	
-			race for (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())) -> $i {
+			sink (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())).map: -> $i {
 				@!blocks[$i-1].prune( remove => @outliers );
 				self!run-block($i, "fit$i.par", "fit{$i}.log", "-@fitenv$i.stp", "-f", "-pg", "-ofit{$i}.out", "data{$i}ro.dat");
-		 	}
+		 	};
 			#for (1 .. @!blocks.elems).race {
 			#	shell "cd $!path; mv fit-residues-{$_}.res-tmp fit-residues-{$_}.res" ;
 			#}
@@ -838,10 +839,10 @@ EOT
 	
 			do {
 		 		self.agr;
-				race for (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())) -> $i {
+				sink (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())).map: -> $i {
 					@!blocks[$i-1].set-data-err( file => "$!path/data{$i}ro.dat", :removed-outliers );
 					self!run-block($i, "fit$i.par", "plot{$i}.log", "-@fitenv$i.stp", "-nf", "-pg", "-ofit{$i}.out", "--grbatch=PDF", "data{$i}ro.dat");
-		 		}
+		 		};
 				my @pdfsro = @pdfs>>.subst(/\.pdf/,"")  >>~>> 'ro.pdf';
     			for (0 ..^ @pdfsro.elems) -> $i {
 					"$!path/@pdfs[$i]".IO.rename("$!path/@pdfsro[$i]");
@@ -954,9 +955,9 @@ EOT
 	 self.stp;
 	 self.code(:write,:compile);
 	 if %!engine<FitType> ~~ /Individual/ {
-		race for (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())) {
+		sink (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())).map: {
 		 	self!run-block($_, "fit$_.par", "fit$_.log", "-@fitenv$_.stp", "-f", "-pg", "data$_.dat");
-		}
+		};
 		# for (1 .. @!blocks.elems).race {
 		# shell "cd $!path; mv fit-residues-$_.res-tmp fit-residues-$_.res" ;
 		# }
@@ -964,9 +965,9 @@ EOT
 	   	@!blocks.race.map( { .export(:plot) });
 	    self.parameters(:read, :from-output, :from-log);
 	    self.agr;
-		race for (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())) {
+		sink (1 .. @!blocks.elems).race(:batch(1), :degree(block-degree())).map: {
 			self!run-block($_, "fit$_.par", "plot$_.log", "-@fitenv$_.stp", "-nf", "-pg", "-ofit$_.out", "--grbatch=PDF", "data$_.dat");
-		}
+		};
 	 }
 	 else {
 	    my @datafiles = (1 ..@!blocks.elems).map({'data' ~ $_ ~ '.dat'});
