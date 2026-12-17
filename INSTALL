@@ -71,6 +71,8 @@ multi MAIN (
 	# without plot-go, Grace draws the plots
 	$grace = True unless $plot-go;
 
+	# notes reach a log (| tee) when they happen, not when stderr's buffer fills
+	$*ERR.out-buffer = False;
 	my $system = is-sys-summary();
 	note "Install OneFit-Engine for: $system {os-family()}";
 
