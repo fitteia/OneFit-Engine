@@ -50,6 +50,20 @@ sub relink(*@a, :$package) {
     ($p.exitcode, $err)
 }
 
+# ONEFITE_TEST_BIN a compiled package (onefite-rakupp): its commands are
+# always the package's, so the source-install cases cannot run - check the
+# package's own answer instead: nothing linked, the folder left alone.
+{
+    my ($c, $e) = relink();
+    if $e.contains("a package's commands are the package's") {
+        is $c, 0, 'a package: --relink exits 0' or diag $e;
+        is $links.dir.elems, 0, '... and links nothing';
+        skip 'ONEFITE_TEST_BIN is a package: no source-install links to test', 16;
+        exit;
+    }
+    clear();
+}
+
 # ---- a fresh machine (the paths have an apostrophe and spaces)
 my ($c1, $e1) = relink();
 is target('onefite-raku'), ~$launcher, 'onefite-raku linked to the launcher, through paths with an apostrophe' or diag $e1;
