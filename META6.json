@@ -15,6 +15,8 @@
     "OneFit": "lib/OneFit.rakumod",
     "OneFit::Batch": "lib/OneFit/Batch.rakumod",
     "OneFit::Doctor": "lib/OneFit/Doctor.rakumod",
+    "OneFit::DoctorInstall": "lib/OneFit/DoctorInstall.rakumod",
+    "OneFit::EngineBuild": "lib/OneFit/EngineBuild.rakumod",
     "OneFit::Path": "lib/OneFit/Path.rakumod",
     "OneFit::Web": "lib/OneFit/Web.rakumod",
     "X::OFE::BadRequest": "lib/X/OFE/BadRequest.rakumod",

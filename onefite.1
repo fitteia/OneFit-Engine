@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-17" "OneFit-Engine 1.2.2" "OneFit-Engine Manual"
-.\" source: ec8d231e89ce70b0
+.\" source: 67b13ebc00277e6f
 
 
 
@@ -47,7 +47,7 @@ onefite stop\-web\-engine
 
 onefite test list
 onefite test [TEST \&.\&.\&.] [OPTIONS]
-onefite upgrade [OPTIONS]
+onefite upgrade|update [OPTIONS]
 onefite uninstall
 
 .EE
@@ -195,11 +195,17 @@ onefite log \-f 2 \-\-ro=1
 .RS 4m
 .EX
 onefite doctor [\-\-ofe\-path=DIR]
+onefite doctor \-\-install [\-\-sources=DIR] [\-\-if\-changed] [\-\-keep\-minuit]
+               [\-\-minuit=COUNT|\-\-minuit\-max\-params=COUNT]
+               [\-\-extension=SPEC \&.\&.\&.] [\-\-no\-default\-extensions]
+               [\-\-enable\-extensions[=http|ssh|false]] [\-\-extensions\-ref=REF]
 
 .EE
 .RE
 .P
 Check that everything a fit needs is there, without changing anything: the same checks and OK/MISSING lines as OFE\-Go's onefite doctor (compilers, the engine's makefile, libraries and headers, pdf2mp4, the plotter, Perl, fonts, and the tools of optional features), then OFE\-Raku's own: whether the engine was built from the C sources this install has, the Raku modules (under Rakudo), the built\-in aliases, and the log and archive folders\&. The first line names the program, version, executable, Raku runtime and engine root\&. Optional items say what needs them and never fail; a missing required item makes doctor exit 1\&.
+
+\-\-install first (re)builds the fitting engine of that root, then checks it, as OFE\-Go's doctor \-\-install does\&. A source install takes minuit and onefite\-c\-code (at the tag its \fIINSTALL\fR pins) from the network into its sibling \fI\&.\&./minuit\fR and \fI\&.\&./C\fR, as INSTALL does; with \-\-sources=DIR they come from a package's bundled sources (\fIDIR/sources\&.json\fR and git bundles) without the network, and a checkout only moves forward\&. A package (onefite\-rakupp) builds only from its own bundled sources, in \fIROOT/src\fR\&. onefite\-c\-code's \fItools/engine\&.pl\fR then builds minuit, the core and the extensions; when anything fails it puts the previous engine back and doctor exits 1\&. \-\-if\-changed builds nothing when every source is at the commit last built; \-\-keep\-minuit keeps an installed \fIlibminuit\&.a\fR while minuit's checkout is unchanged\&. Without \-\-minuit the limit already installed is kept (1000 for a first install)\&. The extension options are INSTALL's\&. The other options need \-\-install (else exit 2)\&.
 .SS path
 
 .RS 4m
@@ -332,11 +338,11 @@ onefite test [TEST \&.\&.\&.] [\-\-verbose|\-v] [\-d|\-\-systemd\-daemon] [\-p|\
 .RE
 .P
 test list lists the available \&.rakutest files by name, without running them\&. test with no file arguments runs the full suite via prove6 \-\-lib t/; given one or more TEST names (with or without the \&.rakutest suffix), only those are run and their combined output is captured and printed\&. Systemd\-daemon and post\-install checks are enabled by default; disable them with \-\-no\-systemd\-daemon/\-\-no\-post\-install when inappropriate for the current platform\&. \-\-post\-install always fits a small built\-in dataset via the plain command line and checks the result\&. If \-\-systemd\-daemon is set and systemctl status onefite reports it active, it also fits the same dataset by curl\-ing the running HTTP service on 127\&.0\&.0\&.1:8142; otherwise, if a background service process is found (onefite service PID), it curls that instead; if neither is running, the HTTP check is skipped with a note that the service is off, and only the command\-line check runs\&.
-.SS upgrade
+.SS upgrade (update)
 
 .RS 4m
 .EX
-onefite upgrade [\-u|\-\-to\-user] [\-c|\-\-compile] [\-d|\-\-systemd\-daemon]
+onefite upgrade|update [\-u|\-\-to\-user] [\-c|\-\-compile] [\-d|\-\-systemd\-daemon]
                 [\-\-cernlib] [\-\-shell] [\-\-shell\-port=PORT]
                 [\-\-ip=ADDRESS] [\-p|\-\-port=PORT] [\-\-test]
                 [\-m|\-\-merge\-site=BRANCH] [\-\-minuit=COUNT]
@@ -348,9 +354,11 @@ onefite upgrade [\-u|\-\-to\-user] [\-c|\-\-compile] [\-d|\-\-systemd\-daemon]
 .RE
 .P
 Update the current checkout (git stash && git pull, unless \-\-no\-git) and invoke INSTALL with the corresponding options, then restart the service\&. \-\-minuit defaults to whatever the currently\-built MINUIT already supports (the limit recorded in \fIetc/engine\&.json\fR, or for an engine installed before that, its compiled\-in \fId506cm\&.inc\fR) rather than a fixed number\&. Git update, compilation, and package update are enabled by default\&. Boolean options can be negated with \-\-no\-NAME or \-\-/NAME\&. Extensions (extra model functions, built by onefite\-c\-code's make extensions) are fetched and built too: the default extension (public Florence) unless \-\-/default\-extensions, plus each \-\-extension given as NAME (from the registry) or NAME=URL[@REF]; see \fIdocs/installation\&.md\fR\&.
+
+update is another name for upgrade (OFE\-Go's word)\&. A package install (onefite\-rakupp) is upgraded as a package: upgrade and update say how, and change nothing\&.
 .SS uninstall
 
-Stop the web engine, update the source checkout, and run INSTALL \-U\&. This removes the installed OneFit\-Engine components and may require elevated privileges\&.
+Stop the web engine, update the source checkout, and run INSTALL \-U\&. This removes the installed OneFit\-Engine components and may require elevated privileges\&. A package install says how to remove the package instead\&.
 .SH "MODEL"
 EXPRESSIONS
 
@@ -1272,12 +1280,72 @@ path to log
 .EX
 sub MAIN (
 	"doctor", 
+	Bool :$install = Bool::False, # build minuit, onefite\-c\-code and the extensions into the engine root, then check
+	Int :$minuit\-max\-params, # with \-\-install: MINUIT's parameter limit (else the installed one, or 1000)
+	Int :$minuit, # with \-\-install: the same as \-\-minuit\-max\-params (INSTALL's name)
+	Bool :$keep\-minuit = Bool::False, # with \-\-install: keep an installed libminuit\&.a while minuit's checkout is unchanged
+	Str :$sources, # with \-\-install: take minuit, onefite\-c\-code and the extensions from a package's bundled sources (DIR/sources\&.json)
+	Bool :$if\-changed = Bool::False, # with \-\-install: build nothing when every source is at the commit last built
+	:$extension, # with \-\-install: install this extension, NAME[=URL[@REF]] (repeatable)
+	Bool :$default\-extensions, # with \-\-install: \-\-no\-default\-extensions installs only the extensions named with \-\-extension
+	:$enable\-extensions, # with \-\-install: older spelling: bare = install florence; =http|ssh how to reach them; =false = \-\-no\-default\-extensions
+	Str :$extensions\-ref, # with \-\-install: default git ref for extensions (main)
 )
 
 .EE
 .RE
 .PP
-onefite doctor: check what fits need, without changing anything
+onefite doctor: check what fits need; \-\-install (re)builds the engine first
+
+.SS class Bool :$install = Bool::False
+
+.PP
+build minuit, onefite\-c\-code and the extensions into the engine root, then check
+
+.SS class Int :$minuit-max-params
+
+.PP
+with \-\-install: MINUIT's parameter limit (else the installed one, or 1000)
+
+.SS class Int :$minuit
+
+.PP
+with \-\-install: the same as \-\-minuit\-max\-params (INSTALL's name)
+
+.SS class Bool :$keep-minuit = Bool::False
+
+.PP
+with \-\-install: keep an installed libminuit\&.a while minuit's checkout is unchanged
+
+.SS class Str :$sources
+
+.PP
+with \-\-install: take minuit, onefite\-c\-code and the extensions from a package's bundled sources (DIR/sources\&.json)
+
+.SS class Bool :$if-changed = Bool::False
+
+.PP
+with \-\-install: build nothing when every source is at the commit last built
+
+.SS class :$extension
+
+.PP
+with \-\-install: install this extension, NAME[=URL[@REF]] (repeatable)
+
+.SS class Bool :$default-extensions
+
+.PP
+with \-\-install: \-\-no\-default\-extensions installs only the extensions named with \-\-extension
+
+.SS class :$enable-extensions
+
+.PP
+with \-\-install: older spelling: bare = install florence; =http|ssh how to reach them; =false = \-\-no\-default\-extensions
+
+.SS class Str :$extensions-ref
+
+.PP
+with \-\-install: default git ref for extensions (main)
 
 .SS sub MAIN
 
@@ -1417,6 +1485,20 @@ install to user
 
 .PP
 subset of options for a Windows Subsystem Linux
+
+.SS sub MAIN
+
+.RS 4m
+.EX
+sub MAIN (
+	"update", 
+	|c, 
+)
+
+.EE
+.RE
+.PP
+onefite update: the same as onefite upgrade
 
 .SS sub MAIN
 

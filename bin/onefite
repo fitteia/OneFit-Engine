@@ -46,7 +46,7 @@ onefite stop-web-engine
 
 onefite test list
 onefite test [TEST ...] [OPTIONS]
-onefite upgrade [OPTIONS]
+onefite upgrade|update [OPTIONS]
 onefite uninstall
 =end code
 
@@ -246,6 +246,10 @@ onefite log -f 2 --ro=1
 
 =begin code :lang<bash>
 onefite doctor [--ofe-path=DIR]
+onefite doctor --install [--sources=DIR] [--if-changed] [--keep-minuit]
+               [--minuit=COUNT|--minuit-max-params=COUNT]
+               [--extension=SPEC ...] [--no-default-extensions]
+               [--enable-extensions[=http|ssh|false]] [--extensions-ref=REF]
 =end code
 
 Check that everything a fit needs is there, without changing anything: the
@@ -257,6 +261,22 @@ Raku modules (under Rakudo), the built-in aliases, and the log and archive
 folders. The first line names the program, version, executable, Raku
 runtime and engine root. Optional items say what needs them and never fail;
 a missing required item makes C<doctor> exit 1.
+
+C<--install> first (re)builds the fitting engine of that root, then checks
+it, as OFE-Go's C<doctor --install> does. A source install takes minuit and
+onefite-c-code (at the tag its F<INSTALL> pins) from the network into its
+sibling F<../minuit> and F<../C>, as C<INSTALL> does; with C<--sources=DIR>
+they come from a package's bundled sources (F<DIR/sources.json> and git
+bundles) without the network, and a checkout only moves forward. A package
+(C<onefite-rakupp>) builds only from its own bundled sources, in
+F<ROOT/src>. onefite-c-code's F<tools/engine.pl> then builds minuit, the
+core and the extensions; when anything fails it puts the previous engine
+back and C<doctor> exits 1. C<--if-changed> builds nothing when every source
+is at the commit last built; C<--keep-minuit> keeps an installed
+F<libminuit.a> while minuit's checkout is unchanged. Without C<--minuit> the
+limit already installed is kept (1000 for a first install). The extension
+options are C<INSTALL>'s. The other options need C<--install> (else exit
+2).
 
 =head2 path
 
@@ -407,10 +427,10 @@ PID>), it curls that instead; if neither is running, the HTTP check is
 skipped with a note that the service is off, and only the command-line check
 runs.
 
-=head2 upgrade
+=head2 upgrade (update)
 
 =begin code :lang<bash>
-onefite upgrade [-u|--to-user] [-c|--compile] [-d|--systemd-daemon]
+onefite upgrade|update [-u|--to-user] [-c|--compile] [-d|--systemd-daemon]
                 [--cernlib] [--shell] [--shell-port=PORT]
                 [--ip=ADDRESS] [-p|--port=PORT] [--test]
                 [-m|--merge-site=BRANCH] [--minuit=COUNT]
@@ -430,11 +450,15 @@ are fetched and built too: the default extension (public Florence) unless
 C<--/default-extensions>, plus each C<--extension> given as NAME (from the
 registry) or NAME=URL[@REF]; see F<docs/installation.md>.
 
+C<update> is another name for C<upgrade> (OFE-Go's word). A package install
+(C<onefite-rakupp>) is upgraded as a package: C<upgrade> and C<update> say
+how, and change nothing.
+
 =head2 uninstall
 
 Stop the web engine, update the source checkout, and run C<INSTALL -U>. This
 removes the installed OneFit-Engine components and may require elevated
-privileges.
+privileges. A package install says how to remove the package instead.
 
 =MODEL EXPRESSIONS
 
@@ -1010,7 +1034,8 @@ multi MAIN('inverse-laplace',
     my $version = from-json("{ ofe-path() }/META6.json".IO.slurp)<version>;
     inverse-laplace($input, :$time-unit, :$list-blocks, :$blocks, :$window,
         :$min-time, :$max-time, :$bins, baseline => ?$baseline, :$recovery, :$weights, :$penalty, :$lambda, :$version,
-        upen-betas => %( |(beta0 => $_ with $upen-beta0), |(betaP => $_ with $upen-betap), |(betaC => $_ with $upen-betac) ),
+        # a plain hash (Rakupp makes %( |..., ... ) a List)
+        upen-betas => do { my %b; %b<beta0> = $_ with $upen-beta0; %b<betaP> = $_ with $upen-betap; %b<betaC> = $_ with $upen-betac; %b },
         plot => %( dir => $plot-dir, logx => $logx || $logxy, logy => $logy || $logxy,
                    autox => $autox || $autoxy, autoy => $autoy || $autoxy,
                    errorbars => $error-bars, reduced-chi2 => $reduced-chi2, :$num, :$symbol-size,
@@ -1180,8 +1205,37 @@ multi MAIN ('path',
       }
 }
 
-#|(onefite doctor: check what fits need, without changing anything)
-multi MAIN ('doctor') {
+#|(onefite doctor: check what fits need; --install (re)builds the engine first)
+multi MAIN ('doctor',
+	Bool :$install = False, #= build minuit, onefite-c-code and the extensions into the engine root, then check
+	Int  :$minuit-max-params, #= with --install: MINUIT's parameter limit (else the installed one, or 1000)
+	Int  :$minuit, #= with --install: the same as --minuit-max-params (INSTALL's name)
+	Bool :$keep-minuit = False, #= with --install: keep an installed libminuit.a while minuit's checkout is unchanged
+	Str  :$sources, #= with --install: take minuit, onefite-c-code and the extensions from a package's bundled sources (DIR/sources.json)
+	Bool :$if-changed = False, #= with --install: build nothing when every source is at the commit last built
+	:$extension, #= with --install: install this extension, NAME[=URL[@REF]] (repeatable)
+	Bool :$default-extensions, #= with --install: --no-default-extensions installs only the extensions named with --extension
+	:$enable-extensions, #= with --install: older spelling: bare = install florence; =http|ssh how to reach them; =false = --no-default-extensions
+	Str  :$extensions-ref, #= with --install: default git ref for extensions (main)
+) {
+	my %given = :$minuit-max-params, :$minuit, :$keep-minuit, :$sources, :$if-changed,
+		:$extension, no-default-extensions => ($default-extensions.defined && !$default-extensions),
+		:$enable-extensions, :$extensions-ref;
+	unless $install {
+		with %given.grep({ .value }).map(*.key).sort.head {
+			note "onefite: doctor --$_ needs --install";
+			exit 2;
+		}
+	}
+	if $install {
+		my $enable = do given $enable-extensions { when Bool { $_ ?? 'true' !! '' }; when Str { $_ }; default { '' } };
+		require OneFit::DoctorInstall <&doctor-install>;
+		doctor-install(minuit => ($minuit-max-params // $minuit), :$keep-minuit,
+			sources => ($sources // ''), :$if-changed, extension => ($extension // ()).list.map(~*).Array,
+			no-default-extensions => ($default-extensions.defined && !$default-extensions),
+			enable-extensions => $enable, extensions-ref => ($extensions-ref // 'main'));
+		CATCH { when .^name eq 'OneFit::DoctorInstall::X::OFE::DoctorInstall' { note "onefite: { .message }"; exit 1 } }
+	}
 	my $meta = "{ ofe-path() }/META6.json".IO;
 	my $version = ($meta.f ?? (try from-json($meta.slurp)<version>) !! Nil) // '?';
 	my $package = ofe-layout() eq 'package';
@@ -1215,6 +1269,12 @@ multi MAIN ('upgrade',
       Bool :u(:$to-user) = False, #= install to user
 	  Bool :$wsl = False, #= subset of options for a Windows Subsystem Linux
 ){
+  # a package upgrades as a package, never by git pull + INSTALL in its root
+  if ofe-layout() eq 'package' {
+      note "onefite-rakupp is upgraded as a package: sudo apt update && sudo apt install --only-upgrade onefite-rakupp";
+      note "(its engine: onefite-rakupp doctor --install --sources={ ofe-path() }/share/engine-sources)";
+      exit 1;
+  }
   # The limit the installed MINUIT was built with: onefite-c-code's engine.pl
   # records it in etc/engine.json and restores d506cm.inc to its committed
   # value after building, so d506cm.inc only still holds it for an engine
@@ -1236,8 +1296,15 @@ multi MAIN ('upgrade',
   MAIN('service','start',:systemd-daemon(all($systemd-daemon,!$to-user)),ip => $ip, port => $port)
 }
 
+#|(onefite update: the same as onefite upgrade)
+multi MAIN ('update', |c) { MAIN('upgrade', |c) }
+
 #|(onefite uninstall)
 multi MAIN ('uninstall'){
+      if ofe-layout() eq 'package' {
+          note "onefite-rakupp is removed as a package: sudo apt remove onefite-rakupp";
+          exit 1;
+      }
       MAIN('stop-web-engine');
       shell "cd { ofe-path() } && git stash && git pull && ./INSTALL -U";
       exit;  

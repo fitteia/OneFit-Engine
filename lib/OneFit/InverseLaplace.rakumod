@@ -815,7 +815,10 @@ sub write-profile($gb, %b, @grid, IO::Path $dir) {
     $graph.Xaxis = $x;
     $graph.Yaxis = $y;
     $graph.gph = $base;
-    $graph.Curves = (%( |$graph.Curves[0], errorbars => 'off' ),);
+    # a plain copy (Rakupp makes %( |hash, ... ) a List, not a Hash)
+    my %curve = $graph.Curves[0];
+    %curve<errorbars> = 'off';
+    $graph.Curves = (%curve,);
     $dir.add($base).spurt: "#relaxation-time profile\n" ~
         (^@grid).map({ sprintf("%.10g %e\n", @grid[$_], %b<densityPerDecade>[$_]) }).join;
     my $data = plot-points($dir, (^@grid).map({ sprintf("%.10g %.10g 0\n", @grid[$_], %b<densityPerDecade>[$_]) }).join);
@@ -1061,7 +1064,10 @@ sub draw-stack(IO::Path $dir, @grid, @entries, Bool $perspective, $unit, $lo, $h
     $y.h<min> = 0;
     $gb.Graph.Xaxis = $x;
     $gb.Graph.Yaxis = $y;
-    $gb.Graph.Curves = (%( |$gb.Graph.Curves[0], errorbars => 'off' ),);
+    # a plain copy (Rakupp makes %( |hash, ... ) a List, not a Hash)
+    my %curve = $gb.Graph.Curves[0];
+    %curve<errorbars> = 'off';
+    $gb.Graph.Curves = (%curve,);
     # write-agr writes fit1.agr-par: into a folder of its own, never over a
     # block's
     my $tmp = $dir.add(".inverse-laplace-stack-{ $*PID }-{ (^1_000_000_000).pick }");

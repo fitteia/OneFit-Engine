@@ -51,6 +51,8 @@ examples/command-line/test-data/C12-60.zip
 lib/OneFit.rakumod
 lib/OneFit/Batch.rakumod
 lib/OneFit/Doctor.rakumod
+lib/OneFit/DoctorInstall.rakumod
+lib/OneFit/EngineBuild.rakumod
 lib/OneFit/InverseLaplace.rakumod
 lib/OneFit/Condition.rakumod
 lib/OneFit/Engine/Agrs.rakumod
@@ -127,6 +129,7 @@ t/3/data3.dat
 t/3/test3.sav
 t/36-ofe-path.rakutest
 t/37-doctor.rakutest
+t/38-doctor-install.rakutest
 t/4/fitenv.stp
 t/4/test4.sav
 t/5/fitenv1.stp

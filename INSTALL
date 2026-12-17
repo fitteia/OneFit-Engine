@@ -1,6 +1,9 @@
 #!/usr/bin/env raku
 
 use v6.d;
+# shared with onefite doctor --install: the engine checkouts and engine.pl
+use lib $?FILE.IO.parent.add('lib').Str;
+use OneFit::EngineBuild;
 
 my %*SUB-MAIN-OPTS =  :named-anywhere, :allow-no, :bundling ;
 
@@ -359,71 +362,15 @@ sub enable-ghostscript-in-ImageMagick-policy () {
    	shell "sudo cp $ImageMagick-policy-folder/policy.xml $ImageMagick-policy-folder/policy.xml-bak; sudo mv /tmp/policy.xml $ImageMagick-policy-folder/policy.xml";
 }
 
-# Clones URL into DIR, or brings an existing checkout up to date: an origin
-# still using a repository's old name (onefite-c-code, minuit - renamed to
-# the OneFit-Engine- prefix in 2026-10; onefite-c-code now leads to the
-# private archive of its old history) is pointed at URL, and a checkout
-# whose history was replaced (OneFit-Engine-C was republished: no commit in
-# common) switches to the new one when no tracked file is modified - git
-# pull cannot merge unrelated histories. A pinned tag is checked out detached
-# after refusing tracked local changes. :reset files are checked out first
-# (a previous install patches minuit's d506cm.inc).
-sub update-checkout (Str $dir, Str $url, :@reset, Str :$tag = '') {
-	unless "$dir/.git".IO.e {
-		my $clone = $tag ?? run('git', 'clone', '--branch', $tag, $url, $dir) !! run('git', 'clone', $url, $dir);
-		die "$dir: git clone failed for $url\n" if $clone.exitcode;
-		return;
-	}
-	my &git = -> *@a { run 'git', '-C', $dir, |@a, :out, :err };
-	my $origin = git(<remote get-url origin>).out.slurp(:close).trim;
-	if $origin ~~ / 'fitteia/' [ 'onefite-c-code' | 'minuit' ] [ '.git' ]? $ / {
-		git(<remote set-url origin>, $url);
-		say "$dir: origin $origin -> $url (repository renamed)";
-	}
-	git('checkout', '--', |@reset) if @reset;
-	if $tag {
-		my $fetch = git(<fetch --tags -q origin>);
-		my $fetch-err = $fetch.err.slurp(:close);
-		die "$dir: could not fetch tag $tag from origin:\n$fetch-err" if $fetch.exitcode;
-		my $dirty = git(<status --porcelain --untracked-files=no>).out.slurp(:close).trim;
-		die "$dir: tracked changes prevent checkout of $tag - commit or resolve them, then run INSTALL again\n" if $dirty;
-		my $tag-ref = 'refs/tags/' ~ $tag ~ '^{commit}';
-		my $target = git('rev-parse', $tag-ref);
-		my $target-sha = $target.out.slurp(:close).trim;
-		die "$dir: tag $tag is not available from origin\n" if $target.exitcode || !$target-sha;
-		my $head = git('rev-parse', 'HEAD').out.slurp(:close).trim;
-		if $head ne $target-sha {
-			my $checkout = git('checkout', '-q', '--detach', $target-sha);
-			my $err = $checkout.err.slurp(:close);
-			die "$dir: could not check out $tag:\n$err" if $checkout.exitcode;
-		}
-		say "$dir: using pinned $tag ($target-sha)";
-		return;
-	}
-	git(<fetch -q origin>);
-	my $upstream = git(<rev-parse --abbrev-ref @{u}>).out.slurp(:close).trim;
-	if $upstream and git('merge-base', 'HEAD', $upstream).exitcode == 1 {
-		die "$dir: the repository's history was replaced, but the checkout has local changes - commit them elsewhere or discard them, then run INSTALL again\n"
-			if git(<status --porcelain --untracked-files=no>).out.slurp(:close).trim;
-		my $branch = git(<symbolic-ref -q --short HEAD>).out.slurp(:close).trim || 'main';
-		git('checkout', '-q', '-B', $branch, $upstream);
-		say "$dir: history replaced - now at $upstream";
-		return;
-	}
-	my $pull = git(<pull -q>);
-	$pull.out.slurp(:close);
-	my $err = $pull.err.slurp(:close);
-	die "$dir: git pull failed:\n$err" ~ "fix the checkout (git -C $dir status), then run INSTALL again\n" if $pull.exitcode;
-}
 
 sub compile (:$root, :$arch, :$bindir, :$pv = "", :$perlcore, :$git, :$minuit, :$enable-extensions = '', :$extension = '', :$default-extensions = True, :$extensions-ref = 'main', :$extensions-transport = '') {
 	if $git {
    		say "download  CERNLIB minuit package into $*CWD/../minuit, compile and install libminuit.a in $*CWD/lib";
-   		update-checkout("$*CWD/../minuit", 'https://github.com/fitteia/OneFit-Engine-minuit.git', :reset(['minuit/d506cm.inc']));
+   		update-checkout("$*CWD/../minuit", MINUIT-URL, :reset(['minuit/d506cm.inc']));
     #shell "cd $*CWD/../minuit && git pull && cd $*CWD/../minuit && patch -p1 < minuit.patch && make install && make clean && patch -R -p1 < minuit.patch";
    		
 		say "download  onefite-C-code $*CWD/../C, compile and install libs in $*CWD/lib";
-		update-checkout("$*CWD/../C", 'https://github.com/fitteia/OneFit-Engine-C.git', :tag(C-CODE-VERSION));
+		update-checkout("$*CWD/../C", C-CODE-URL, :tag(C-CODE-VERSION));
 	}
 	# onefite-c-code builds and installs minuit, the core and the extensions
 	# itself - safely (a failed build or link test puts the previous engine
@@ -434,11 +381,10 @@ sub compile (:$root, :$arch, :$bindir, :$pv = "", :$perlcore, :$git, :$minuit, :
 	if "$c/tools/engine.pl".IO.f {
 		shell "make OS=$OS MROOT=$root ARCH=$arch PERLVERSION=$pv set" if $pv.so;
 		shell "make OS=$OS MROOT=$root ARCH=$arch PERLCORE=$perlcore set" if $perlcore.so;
-		my @args = 'perl', "$c/tools/engine.pl", 'install', '--c-root', $c, '--root', $root,
-			'--minuit-dir', "$*CWD/../minuit", '--minuit-max-params', ~$minuit,
-			'--os', $OS, '--arch', $arch, '--bindir', $bindir,
-			'--perlcore', ($perlcore.so ?? $perlcore !! '/nonexistent'),
-			|extension-args(:$git, :$enable-extensions, :$extension, :$default-extensions, :$extensions-ref, :$extensions-transport);
+		my @args = engine-install-command(:$c, root => ~$root,
+			minuit-dir => "$*CWD/../minuit", :$minuit, os => $OS, :$arch, :$bindir,
+			perlcore => ($perlcore // ''),
+			extensions => extension-args(:$git, :$enable-extensions, :$extension, :$default-extensions, :$extensions-ref, :$extensions-transport));
 		die "installing the engine failed - the previously installed engine, if any, is unchanged\n" if run(|@args).exitcode;
 		my $build-type = EVALFILE("$root/Build.rakumod");
 		$build-type.new.write-site-manifest($root, :$bindir, :strict);
@@ -480,31 +426,6 @@ sub compile (:$root, :$arch, :$bindir, :$pv = "", :$perlcore, :$git, :$minuit, :
 # fit's makefile includes) and ../C/META-CATALOG.json (the model catalog).
 # A default extension that can't be fetched or built only warns; one named with
 # --extension is an error.
-# The extension options for onefite-c-code's tools/engine.pl, from INSTALL's
-# own: --extension names, the older --enable-extensions spelling (install
-# florence, optionally over http/ssh; =false for none), --no-default-
-# extensions, --extensions-ref/-transport. With none of them engine.pl
-# updates the extensions already installed.
-sub extension-args (:$git, :$enable-extensions = '', :$extension = '', :$default-extensions = True, :$extensions-ref = 'main', :$extensions-transport = '') {
-	my @named = $extension.split(',').map(*.trim).grep(*.chars);
-	my $transport = $extensions-transport;
-	my $defaults = $default-extensions;
-	if $enable-extensions eq 'false' { $defaults = False }
-	elsif $enable-extensions.chars {
-		@named.push('florence') unless @named.first(*.starts-with('florence'));
-		$transport = $enable-extensions if $enable-extensions eq any('http', 'ssh');
-	}
-	if $transport eq 'ssh' {
-		my $auth = run <gh auth status --hostname github.com>, :out, :err;
-		die "ssh transport for extensions requires `gh auth login --git-protocol ssh`\n" unless $auth.exitcode == 0;
-	}
-	my @args = '--ref', $extensions-ref;
-	@args.append: '--transport', $transport if $transport;
-	@args.push: '--no-default-extensions' unless $defaults;
-	@args.append: '--extension', $_ for @named;
-	@args.push: '--no-fetch' unless $git;
-	return @args;
-}
 
 sub install-extensions (:$root, :$git, :$enable-extensions = '', :$extension = '', :$default-extensions = True, :$extensions-ref = 'main', :$extensions-transport = '') {
 	my $c = "$*CWD/../C";

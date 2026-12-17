@@ -65,10 +65,12 @@ our sub c-code-root() is export {
     $r ~ "/C"
 }
 
-our sub minuit-inc() is export {
-    package() ?? ofe-path() ~ "/src/minuit/minuit/d506cm.inc"
-              !! ofe-path() ~ "/../minuit/minuit/d506cm.inc"
+# The minuit checkout the engine is built from.
+our sub minuit-dir() is export {
+    package() ?? ofe-path() ~ "/src/minuit" !! ofe-path() ~ "/../minuit"
 }
+
+our sub minuit-inc() is export { minuit-dir() ~ "/minuit/d506cm.inc" }
 
 # The folder with the installed aliases.json.
 our sub aliases-dir() is export {
