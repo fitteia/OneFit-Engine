@@ -72,6 +72,7 @@ lib/OneFit/Engine/Titles.rakumod
 lib/OneFit/Path.rakumod
 lib/OneFit/SAV.rakumod
 lib/OneFit/Web.rakumod
+lib/OneFit/WebState.rakumod
 lib/X/OFE/BadRequest.rakumod
 makefile
 onefite.1
@@ -131,6 +132,7 @@ t/36-ofe-path.rakutest
 t/37-doctor.rakutest
 t/38-doctor-install.rakutest
 t/39-doctor-relink.rakutest
+t/40-web-port.rakutest
 t/4/fitenv.stp
 t/4/test4.sav
 t/5/fitenv1.stp

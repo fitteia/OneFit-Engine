@@ -13,6 +13,7 @@ use v6;
 unit module OneFit::Doctor;
 
 use OneFit::Path;
+use OneFit::WebState;
 use nqp;
 
 # A file that is there (a missing path: False, never a Failure).
@@ -269,7 +270,19 @@ sub doctor-checks() is export {
         ok => is-file($aliases) && so($aliases.IO.r), optional => "'#alias' models");
     @c.push: writable-dir('log folder', log-dir(), 'the web service log');
     @c.push: writable-dir('archive folder', archive-dir(), '--archive');
+    @c.push: web-service-check();
     @c
+}
+
+# Where this install's web service runs (its record, web-service.json), and
+# whether it had to move off the port asked for.
+sub web-service-check() {
+    my %s = web-state();
+    my $detail = %s
+        ?? "running, PID %s<pid>, on %s<ip>:%s<port>"
+           ~ (%s<asked> && %s<asked> != %s<port> ?? " - WARNING: not on port %s<asked>, which was in use when it started" !! '')
+        !! "not running (default port {DEFAULT-PORT})";
+    Check.new(name => 'web service', :$detail, ok => True, optional => 'onefite service start')
 }
 
 # The report: a header line, one line per check, the verdict. Returns the

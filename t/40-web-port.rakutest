@@ -1,0 +1,41 @@
+use Test;
+use lib $?FILE.IO.parent.parent.add('lib').Str;
+use OneFit::WebState;
+
+# The web service's port (Pedro, 17 Dec): the port asked for when free; a
+# taken one moves up one at a time, never onto OFE-GUI's 8143, with an
+# explicit warning. Ports are held here with listening sockets.
+
+plan 9;
+
+my $ip = '127.0.0.1';
+# a free block of ports to work in, away from 8142/8143
+my $base = (20000, 20100 ... 60000).first(-> $b { all(($b ..^ $b + 5).map({ port-free($ip, $_) })) });
+ok $base, "a free block of ports found ($base)";
+
+sub hold(Int $p) { IO::Socket::INET.new(:listen, :localhost($ip), :localport($p)) }
+
+my ($p1, $w1) = choose-port($ip, $base);
+is $p1, $base, 'a free port is used as asked';
+nok $w1.defined, '... with no warning';
+
+my $h1 = hold($base);
+nok port-free($ip, $base), 'a held port is not free';
+my ($p2, $w2) = choose-port($ip, $base);
+is $p2, $base + 1, 'a taken port: the next one';
+like $w2, / 'WARNING: port ' $base .* 'in use' .* "serving on port {$base + 1}" .* 'Clients must use' /, '... with an explicit warning';
+
+my $h2 = hold($base + 1);
+my ($p3, $w3) = choose-port($ip, $base);
+is $p3, $base + 2, 'two taken: two up';
+$h1.close; $h2.close;
+
+# moving up from 8142 never lands on 8143 (only checked when 8142 can be held here)
+if port-free($ip, 8142) && port-free($ip, 8144) {
+    my $h = hold(8142);
+    my ($p, $w) = choose-port($ip, 8142);
+    $h.close;
+    is $p, 8144, '8142 taken: 8144, OFE-GUI\'s 8143 skipped' or diag $w;
+    like $w, / '8143 (OFE-GUI' /, '... and the warning says it was skipped';
+}
+else { skip '8142 or 8144 in use on this machine', 2 }

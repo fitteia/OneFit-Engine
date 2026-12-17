@@ -331,6 +331,15 @@ Start or manage the OFE HTTP service. The default bind address is C<0.0.0.0>
 and the default port is C<8142>. Bind to C<127.0.0.1> when the service should
 only be reachable from the local machine (see SECURITY below).
 
+When the port asked for is in use (another install's service, say), the
+service moves up one port at a time to the first free one, never onto
+OFE-GUI's C<8143> (8142 taken: 8144), and says so with a WARNING on the
+terminal and in the service log: clients must then use that port. It gives up
+after 20 ports. C<--port> chooses the port; a port asked for is used when
+free, 8143 included. The port in use, the one asked for and the process id
+are recorded in F<web-service.json> in the log folder; C<onefite doctor>
+shows them.
+
 C<--systemd-daemon> reloads systemd, enables C<onefite.service>, and starts
 the service. Without it, the service is started in the background (from
 C<$HOME/public_html>) by killing any already-running instance and relaunching
@@ -338,8 +347,10 @@ C<start-web-engine> under C<nohup>. C<--use-ramdisk> copies
 C<$HOME/public_html> onto a fresh RAM disk (backing the original up to
 C<$HOME/public_html_bak> first) before starting the service.
 
-C<service log> shows the service log file; C<service PID> prints its process
-id (found via C<ps aux | grep start-web-engine>).
+C<service log> shows the service log file; C<service PID> prints this
+install's service's process id, from F<web-service.json> (for a service
+started before that record existed: the first C<start-web-engine> process run
+by this same program - never another install's).
 
 =head2 start-web-engine and stop-web-engine
 
@@ -352,8 +363,8 @@ onefite stop-web-engine
 Run the HTTP engine directly, in the foreground - what C<service start>/
 C<stop> ultimately drive. If C<--ip> is omitted it is auto-detected from the
 machine's first IPv4 address (falling back to C<127.0.0.1>). See "HTTP API"
-below for the routes it serves. C<stop-web-engine> stops the process matching
-C<start-web-engine>.
+below for the routes it serves. C<stop-web-engine> stops this install's
+service (the process C<service PID> names), never another install's.
 
 C<start-engine> is an older, obsolete alternative: instead of an HTTP server
 it watches the current directory for C<.sav>/C<.json> files (optionally
@@ -913,6 +924,7 @@ use OneFit::Engine::Import;
 use OneFit::Engine::Archive;
 use OneFit::Batch;
 use OneFit::Path;
+use OneFit::WebState;
 use OneFit::Doctor;
 use X::OFE::BadRequest;
 use OneFit::InverseLaplace;
@@ -1349,7 +1361,7 @@ multi MAIN ('service','start',
 	  }
 	  if $systemd-daemon {
 	    say "stoping onefite service...";
-	    my $proc = shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/).words[1];
+	    my $proc = own-web-pid();
 	    shell "sudo kill -9 $proc" if so $proc;	
 		shell 'sudo systemctl daemon-reload';
 	   	shell 'sudo systemctl enable onefite.service';
@@ -1358,7 +1370,7 @@ multi MAIN ('service','start',
 	  }
    	  else {           
  	    say "stoping onefite service...";
-	  	my $proc = shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/).words[1];
+	  	my $proc = own-web-pid();
 	  	shell "kill -9 $proc" if so $proc;
 	  	say "starting onefite service on $*HOME/public_html and go in the backgound";
 	  	shell "mkdir -p $*HOME/public_html && cd $*HOME/public_html; nohup { self-shell() } start-web-engine --ip=$ip --port=$port &";
@@ -1373,12 +1385,29 @@ multi MAIN ('service','stop') { MAIN('stop-web-engine'); exit }
 multi MAIN ('service','log') { service-log().IO.slurp.say; exit }
 
 #|(get onefite service PID)
-multi MAIN ('service','PID') { with shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/).words[1] { .say }; exit }
+multi MAIN ('service','PID') { with own-web-pid() { .say }; exit }
 
 #|(onefite web service stop by removing service process)
 multi MAIN ('stop-web-engine'){
-      my $proc = shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/).words[1];
+      my $proc = own-web-pid();
       shell "kill -9 $proc" if so $proc;
+      clear-web-state() if so $proc;
+}
+
+# This install's web service: the process its record names (web-service.json,
+# written by start-web-engine), else - a service started before the record
+# existed - the first start-web-engine process run by this same program
+# (Linux: its executable), never another install's.
+sub own-web-pid() {
+	with web-state()<pid> { return $_ }
+	my $exe = $*EXECUTABLE.IO.resolve.Str;
+	for shell("ps aux", :out).out(:close).lines.grep(/start\-web\-engine/) -> $line {
+		my $pid = $line.words[1];
+		next if $pid == $*PID;
+		next if '/proc'.IO.d && (try "/proc/$pid/exe".IO.resolve.Str) ne $exe;
+		return $pid;
+	}
+	Nil
 }
 
 # Atomically reserve a private directory for one HTTP request.  Retry only
@@ -1496,8 +1525,16 @@ multi MAIN ('start-web-engine',
 	# the package's log folder is in the user's home: made on first start
 	log-dir().IO.mkdir unless log-dir().IO.d;
 	# Cro is loaded here, for the web service only (OneFit::Web)
+	# a taken port: the next free one (never OFE-GUI's 8143), said loudly
+	my ($use-port, $warning) = choose-port($ip, $port);
+	with $warning {
+		note "===> $_";
+		$*ERR.flush;  # seen at once, also when not a terminal (a service log)
+		spurt $log-file, "{ DateTime.now }: $_\n", :append;
+	}
+	write-web-state(:$ip, port => $use-port, asked => $port);
 	require OneFit::Web <&serve>;
-	serve(:$ip, :$port, :$log-file, :$time, main => &MAIN,
+	serve(:$ip, port => $use-port, :$log-file, :$time, main => &MAIN,
 		:&create-web-request-directory, :&inside-folder, :&keep-input-in-root,
 		:&print-cols, :&self-command, :&upload-name);
 }
