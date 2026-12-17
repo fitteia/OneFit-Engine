@@ -5,6 +5,13 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libssl-dev \
  && rm -rf /var/lib/apt/lists/*
 
+FROM smoke AS package-test
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      gcc gfortran make binutils git perl libperl-dev fonts-urw-base35 zip unzip \
+ && rm -rf /var/lib/apt/lists/*
+
 FROM smoke AS builder
 
 RUN apt-get update \

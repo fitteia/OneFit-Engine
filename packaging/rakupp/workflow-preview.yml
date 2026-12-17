@@ -2,6 +2,15 @@ name: Build OFE-Raku Debian preview
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/rakupp-package-preview.yml
+      - packaging/rakupp/**
+      - bin/onefite
+      - lib/**
+      - etc/OFE/**
+      - META6.json
+      - onefite.1
 
 permissions:
   contents: read
@@ -13,20 +22,17 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build on Debian 13 ARM64
         run: |
-          docker build --tag ofe-rakupp-builder packaging/rakupp
+          docker build --target builder --tag ofe-rakupp-builder packaging/rakupp
           mkdir artifact
           docker run --rm --volume "$PWD:/src:ro" --volume "$PWD/artifact:/out" \
             ofe-rakupp-builder bash /src/packaging/rakupp/build.sh /out
-      - name: Verify the preview in a fresh container
+      - name: Install, fit, reinstall and remove offline
         run: |
-          docker build --target smoke --tag ofe-rakupp-smoke packaging/rakupp
-          check_aliases=0
-          # Phase 0 introduces the packaged layout in OneFit::Path.
-          if test -f lib/OneFit/Path.rakumod; then check_aliases=1; fi
+          docker build --target package-test --tag ofe-rakupp-package-test packaging/rakupp
           docker run --rm --network none --volume "$PWD/artifact:/out:ro" \
-            --env CHECK_PACKAGED_ALIASES="$check_aliases" \
+            --env CHECK_PACKAGED_ALIASES=1 --env CONFIGURE_PACKAGE=1 \
             --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
-            ofe-rakupp-smoke sh /smoke-preview.sh
+            ofe-rakupp-package-test sh /smoke-preview.sh
       - name: Upload the unpublished preview
         uses: actions/upload-artifact@v4
         with:

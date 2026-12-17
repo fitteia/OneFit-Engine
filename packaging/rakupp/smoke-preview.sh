@@ -1,13 +1,18 @@
 #!/bin/sh
-# Run only in the fresh smoke container with the preview mounted at /out.
+# Run only in a disposable container with the preview mounted at /out.
 set -eu
 
 cd /out
 sha256sum -c SHA256SUMS
-dpkg-deb -x ./onefite-rakupp_*.deb /
 test -z "$(command -v raku || true)"
 test -z "$(command -v rakudo || true)"
 test -z "$(command -v rakupp || true)"
+
+if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
+    dpkg -i ./onefite-rakupp_*.deb
+else
+    dpkg-deb -x ./onefite-rakupp_*.deb /
+fi
 
 root=/opt/onefite-rakupp
 version=$(onefite-rakupp --version)
@@ -22,4 +27,23 @@ if [ "${CHECK_PACKAGED_ALIASES:-0}" = 1 ]; then
     printf '%s\n' "$aliases" | grep -Eq '"2exp"[[:space:]]*:'
 else
     printf '%s\n' 'Packaged alias lookup awaits Phase 0; staged aliases verified.'
+fi
+
+if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
+    onefite-rakupp doctor
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    (
+        cd "$work"
+        printf '1 3.1 0.1\n2 4.9 0.1\n3 7.2 0.1\n4 8.8 0.1\n5 11 0.1\n' > linear.dat
+        onefite-rakupp fit 'y(x,a:1,b:1)=a+b*x' linear.dat --no-plot --workers=1 > fit.log 2>&1 ||
+            { cat fit.log; exit 1; }
+        grep '^linear, 5, 9.1,' fit.log
+    )
+    dpkg -i ./onefite-rakupp_*.deb > "$work/reinstall.log" 2>&1 ||
+        { cat "$work/reinstall.log"; exit 1; }
+    grep 'nothing rebuilt' "$work/reinstall.log"
+    dpkg -r onefite-rakupp
+    test ! -e /usr/bin/onefite-rakupp
+    test ! -L /usr/bin/onefite-raku++
 fi

@@ -18,8 +18,9 @@ plot_version=1.2.0
 plot_zip="plot-go-$plot_version-linux-arm64.zip"
 plot_sha=18bd45c818f012e7ef85d57b7646b60d5d1332f6be4496029fbbed07f2909bd6
 revision=$(git -c safe.directory="$source_tree" -C "$source_tree" rev-parse --short=12 HEAD)
+commit_time=$(git -c safe.directory="$source_tree" -C "$source_tree" show -s --format=%ct HEAD)
 ofe_version=$(jq -er .version "$source_tree/META6.json")
-version="0.0.0+git$revision"
+version="0.0.0+git.$commit_time.$revision"
 artifact="$output/onefite-rakupp_${version}_arm64.deb"
 mode=${OFE_RAKUPP_MODE:-bundle}
 case "$mode" in

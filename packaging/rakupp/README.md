@@ -1,22 +1,25 @@
 # OFE-Raku Debian preview
 
-This folder builds the first ARM64 prototype from the OFE-Raku checkout
-using a Debian 13 container. The preview has a development version and
-is intended for unpacking and inspection. The maintainer script requires
-the separate OFE-Raku doctor work before a package can be configured.
-The preview workflow template uploads an artifact and does not publish releases.
-It is kept here for review; a maintainer with GitHub workflow permission
-can activate it under .github/workflows/rakupp-package-preview.yml.
+This folder builds the ARM64 preview from the OFE-Raku checkout using a
+Debian 13 container. The preview version uses the commit timestamp followed
+by its short hash so successive builds sort chronologically under Debian.
+Its install script uses the bundled fitting sources to configure the engine offline.
+The [preview workflow template](workflow-preview.yml)
+uploads the tested package, checksums and build information as an
+unpublished artifact for review.
+Copy the template to `.github/workflows/rakupp-package-preview.yml` to
+enable the build with a workflow-scoped GitHub credential.
 
 ```sh
 docker build --tag ofe-rakupp-builder packaging/rakupp
 out=$(mktemp -d)
 docker run --rm --volume "$PWD:/src:ro" --volume "$out:/out" \
   ofe-rakupp-builder bash /src/packaging/rakupp/build.sh /out
-docker build --target smoke --tag ofe-rakupp-smoke packaging/rakupp
+docker build --target package-test --tag ofe-rakupp-package-test packaging/rakupp
 docker run --rm --network none --volume "$out:/out:ro" \
+  --env CONFIGURE_PACKAGE=1 --env CHECK_PACKAGED_ALIASES=1 \
   --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
-  ofe-rakupp-smoke sh /smoke-preview.sh
+  ofe-rakupp-package-test sh /smoke-preview.sh
 ```
 
 The pinned Rakupp release and third-party module archives are verified before
@@ -44,9 +47,10 @@ release being pinned. An upstream fix may land before a release includes it.
 
 The package carries the engine source commits in `sources.lock`, using the
 same manifest as OFE-Go's offline installer. The MINUIT pin records the
-revision used for the OFE-Raku 1.2.2 comparison on .116. The initial workflow
-checks unpacking, version, protocol, and runtime path. The preview defaults
-to the interpreter bundle. Set `OFE_RAKUPP_MODE=exe` in the build container
+revision used for the OFE-Raku 1.2.2 comparison on .116. The preview workflow
+checks installation, version, protocol, runtime path, a real fit, reinstall
+and removal. The preview defaults to the interpreter bundle. Set
+`OFE_RAKUPP_MODE=exe` in the build container
 to compare native code generation after the source changes land. The build
 records the native routine count and ELF version requirements for review.
 The Cro binding needs the unversioned `libssl.so`, supplied by `libssl-dev`
@@ -59,10 +63,8 @@ alias directory and lists the built-in `2exp` alias.
 To repeat that part locally after Phase 0, pass `--env CHECK_PACKAGED_ALIASES=1`
 to the smoke container.
 
-After the doctor work merges, add the offline package configure and upgrade
-checks, exercise actual fits with the built binary through
-`ONEFITE_TEST_BIN`, and review the resulting artifact before wiring it into
-the suite release. Before accepting a candidate, exercise both launcher
+Before wiring the package into the suite release, test upgrades and run the test suite
+through `ONEFITE_TEST_BIN` and review the resulting artifact. Exercise both launcher
 names and the spawned CLI invocations in parallel fits, jobs files, and
 HTTP fit, plot and convert. Include a child run with an explicit engine
 root to verify it carries through from the parent. Run Debian install and
