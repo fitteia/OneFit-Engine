@@ -663,12 +663,27 @@ sub prune-stale-onefit-entries() {
 		my $repo = CompUnit::RepositoryRegistry.repository-for-name($name) // next;
 		my $prefix = $repo.?prefix // next;
 		next unless $prefix.add('short').d;
-		my @stale = $prefix.add('short').dir.grep(*.d).map(*.dir.Slip)
-			.grep({ .f && !$prefix.add('dist').add(.basename).e && ((try .lines[1]) // '') eq 'github:fitteia' });
-		next unless @stale;
-		note "===> removing {+@stale} stale OneFit-Engine entries of { @stale.map(*.basename).unique.join(', ') } from $prefix (their distribution files are gone)";
+		# OneFit-Engine registrations whose files are gone: a dist file
+		# missing a source or resource it lists (zef 0.13.8 uninstalls the
+		# files and keeps the registration - and its higher version is then
+		# the one `use OneFit` finds, so the new install cannot compile)
+		my @broken = $prefix.add('dist').d ?? $prefix.add('dist').dir.grep({
+			my $j = (try .slurp) // '';
+			$j.contains('"name":"OneFit-Engine"')
+			  && $j.comb(/ '"' <( <[0..9A..F]> ** 40 )> '"' /).first({
+				!$prefix.add('sources').add($_).e && !$prefix.add('resources').add($_).e }).defined
+		}).map(*.basename) !! ();
+		# ... and index entries of OneFit-Engine (auth github:fitteia) whose
+		# dist file is gone or broken
+		my @short = $prefix.add('short').dir.grep(*.d).map(*.dir.Slip).grep({
+			.f && ((try .lines[1]) // '') eq 'github:fitteia'
+			  && (!$prefix.add('dist').add(.basename).e || .basename (elem) @broken)
+		});
+		next unless @broken || @short;
+		my @ids = (|@broken, |@short.map(*.basename)).unique;
+		note "===> removing stale OneFit-Engine registrations { @ids.join(', ') } from $prefix (their files are gone)";
 		my $sudo = $name eq 'site' ?? $SUDO !! '';
-		shell "$sudo rm -f " ~ @stale.map({ "'$_'" }).join(' ');
+		shell "$sudo rm -f " ~ (|@broken.map({ $prefix.add('dist').add($_) }), |@short).map({ "'$_'" }).join(' ');
 	}
 }
 
