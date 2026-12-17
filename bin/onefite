@@ -1509,7 +1509,7 @@ multi MAIN ('start-web-engine',
 	log-dir().IO.mkdir unless log-dir().IO.d;
 	# Cro is loaded here, for the web service only (OneFit::Web)
 	# a taken port: the next free one (never OFE-GUI's 8143), said loudly
-	my ($use-port, $warning) = choose-port($ip, $port);
+	my ($use-port, $warning) = choose-port($ip, $port, how => port-setting());
 	with $warning {
 		note "===> $_";
 		$*ERR.flush;  # seen at once, also when not a terminal (a service log)

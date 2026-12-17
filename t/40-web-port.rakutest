@@ -8,7 +8,7 @@ use JSON::Fast;
 # taken one moves up one at a time, never onto OFE-GUI's 8143, with an
 # explicit warning. Ports are held here with listening sockets.
 
-plan 16;
+plan 23;
 
 my $ip = '127.0.0.1';
 # a free block of ports to work in, away from 8142/8143
@@ -68,3 +68,34 @@ nok web-state()<pid>, 'a stale record does not identify a live PID';
 %stale<pid> = 2_147_483_647;
 web-state-file().IO.spurt: to-json(%stale);
 nok web-state()<pid>, 'a departed process leaves no reported PID';
+
+# The packaged service: how its port is chosen, and where doctor finds it.
+{
+    my $h = hold($base);
+    my ($p, $w) = choose-port($ip, $base, how => 'PORT= in /etc/default/onefite-rakupp');
+    $h.close;
+    like $w, / 'To choose the port: PORT= in /etc/default/onefite-rakupp.' /, 'the warning names the way the port is chosen';
+}
+is port-setting(), '--port=N', 'a source install run by hand: --port=N';
+{
+    my $f = $work.add('settings');
+    $f.spurt: "# Preferred loopback port\nPORT=18142\n";
+    is service-port(~$f), 18142, 'PORT= read from the settings file';
+    $f.spurt: "export PORT=\"9000\"  # quoted\n";
+    is service-port(~$f), 9000, '... quoted, exported, with a comment';
+    $f.spurt: "# PORT=1\n";
+    is service-port(~$f), DEFAULT-PORT, '... commented out: the default';
+    is service-port(~$work.add('none')), DEFAULT-PORT, '... no file: the default';
+}
+{
+    # /proc/net/tcp lines: a listener of uid 61234 on 127.0.0.1:8144, one of
+    # another user, an established connection of the same user
+    my $t = $work.add('tcp');
+    $t.spurt: q:to/T/;
+      sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+       0: 0100007F:1FD0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 61234        0 1 1
+       1: 00000000:1FCE 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2 1
+       2: 0100007F:1FD0 0100007F:C350 01 00000000:00000000 00:00000000 00000000 61234        0 3 1
+      T
+    is-deeply listening-ports(61234, tables => [~$t]), ('127.0.0.1:8144',), 'listening ports: only that user\'s listeners';
+}
