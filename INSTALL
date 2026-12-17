@@ -634,11 +634,40 @@ sub uninstall () {
 		}
    	}
 	shell "sudo rm -f { SITE-TOOLS-RECORD }" if SITE-TOOLS-RECORD.IO.e;
-   	shell "$SUDO zef uninstall OneFit-Engine";
+   	zef-uninstall-onefit();
 	# the pages install-manpage wrote (/usr/share/man/man1/onefite.1.gz is the
 	# Go engine's package)
 	shell "$SUDO rm -f " ~ <onefite.1 onefite.1.gz onefite-raku.1 onefite-raku.1.gz>.map({ "/usr/local/share/man/man1/$_" }).join(' ');
    	exit;
+}
+
+# zef uninstall OneFit-Engine, sure not to stop the installation. A module
+# index entry left by an install whose distribution file is gone (.113,
+# Dec 2026: 1.1.0-pre2 and 1.1.0-rc1 from October) makes zef die half way,
+# after removing the current version's entries - no onefite at all. Those
+# entries (OneFit-Engine's only: auth github:fitteia) go first; a failure
+# that remains is a warning, as the install that follows is forced.
+sub zef-uninstall-onefit() {
+	prune-stale-onefit-entries();
+	my $p = shell "$SUDO zef uninstall OneFit-Engine", :err;
+	my $err = $p.err.slurp(:close);
+	if $p.exitcode {
+		note "===> WARNING: zef uninstall OneFit-Engine failed (installing over it):\n$err";
+	}
+}
+
+sub prune-stale-onefit-entries() {
+	for <site home> -> $name {
+		my $repo = CompUnit::RepositoryRegistry.repository-for-name($name) // next;
+		my $prefix = $repo.?prefix // next;
+		next unless $prefix.add('short').d;
+		my @stale = $prefix.add('short').dir.grep(*.d).map(*.dir.Slip)
+			.grep({ .f && !$prefix.add('dist').add(.basename).e && ((try .lines[1]) // '') eq 'github:fitteia' });
+		next unless @stale;
+		note "===> removing {+@stale} stale OneFit-Engine entries of { @stale.map(*.basename).unique.join(', ') } from $prefix (their distribution files are gone)";
+		my $sudo = $name eq 'site' ?? $SUDO !! '';
+		shell "$sudo rm -f " ~ @stale.map({ "'$_'" }).join(' ');
+	}
 }
 
 sub install (:$test,:$to-site, :$bindir, :%own-tools) {
@@ -649,6 +678,7 @@ sub install (:$test,:$to-site, :$bindir, :%own-tools) {
 		"Installing to user".say
     }
     "$*CWD/../log".IO.mkdir unless "$*CWD/../log".IO.e;
+    prune-stale-onefit-entries();
     my @previous = shell("zef locate OneFit-Engine",:out).out.slurp(:close).lines;
     for @previous {
 		if $_.Bool {
@@ -658,7 +688,7 @@ sub install (:$test,:$to-site, :$bindir, :%own-tools) {
 				my $yesno='y';
 				if $*IN.t { $yesno = prompt "$_ located, do you wish to remove it [y|n]?" }
 				else { note "$_ located: removing it (no terminal to ask)" }
-				shell "$SUDO zef uninstall OneFit-Engine" if $yesno ~~ m:i/y/;
+				zef-uninstall-onefit() if $yesno ~~ m:i/y/;
 				shell "$SUDO rm /usr/local/bin/onefite" if raku-onefite-link('/usr/local/bin/onefite');
 				shell "$SUDO rm /usr/local/bin/onefite-raku" if '/usr/local/bin/onefite-raku'.IO.l;
 	   		} unless $_.contains("Nothing located");
