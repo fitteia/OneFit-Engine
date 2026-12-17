@@ -31,6 +31,8 @@ fi
 
 if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     onefite-rakupp doctor
+    service_link=/etc/systemd/system/multi-user.target.wants/onefite-rakupp.service
+    test -L "$service_link"
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     (
@@ -53,4 +55,5 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     dpkg --purge onefite-rakupp
     test ! -e "$root"
     test -f "$state/purge-test"
+    test ! -L "$service_link"
 fi

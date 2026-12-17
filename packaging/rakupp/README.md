@@ -59,6 +59,14 @@ reinstall. Purge removes that tree, including its extension checkouts.
 Extension repositories stored elsewhere and each user's
 `~/.local/share/onefite-rakupp` stay in place.
 
+On systemd hosts, installation enables and starts `onefite-rakupp.service`
+after the fitting engine is configured. It listens on `127.0.0.1:8142`
+and reports the port in its journal if it moves to a free port, skipping
+OFE-GUI's port 8143. It runs under a dynamic systemd account and keeps its
+web jobs and logs in `/var/lib/onefite-rakupp`. Package removal and purge
+preserve that service data. Installation respects the local Debian
+service policy and upgrades preserve an administrator's disablement.
+
 The preview defaults to the interpreter bundle. Set
 `OFE_RAKUPP_MODE=exe` in the build container
 to compare native code generation after the source changes land. The build

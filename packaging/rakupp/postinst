@@ -12,3 +12,20 @@ if ! "$root/bin/onefite-rakupp" doctor --ofe-path="$root" --install \
     printf '%s\n' 'onefite-rakupp: engine configuration failed. Fix the cause above, then run sudo dpkg --configure -a.' >&2
     exit 1
 fi
+
+unit=onefite-rakupp.service
+deb-systemd-helper unmask "$unit"
+if deb-systemd-helper --quiet was-enabled "$unit"; then
+    deb-systemd-helper enable "$unit"
+else
+    deb-systemd-helper update-state "$unit"
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    action=start
+    if [ -n "${2:-}" ]; then action=restart; fi
+    if ! deb-systemd-invoke "$action" "$unit"; then
+        printf 'onefite-rakupp: check the service with systemctl status %s.\n' "$unit" >&2
+    fi
+fi

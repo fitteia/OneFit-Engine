@@ -172,7 +172,9 @@ install -m 644 "$source_tree/onefite.1" "$stage/usr/share/man/man1/onefite-rakup
 install -m 755 "$here/launcher" "$stage/usr/bin/onefite-rakupp"
 ln -s onefite-rakupp "$stage/usr/bin/onefite-raku++"
 install -m 755 "$here/postinst" "$stage/DEBIAN/postinst"
+install -m 755 "$here/prerm" "$stage/DEBIAN/prerm"
 install -m 755 "$here/postrm" "$stage/DEBIAN/postrm"
+install -Dm 644 "$here/onefite-rakupp.service" "$stage/usr/lib/systemd/system/onefite-rakupp.service"
 
 # Derive the linked system dependencies from the actual executable.
 (
@@ -190,7 +192,7 @@ Section: science
 Priority: optional
 Architecture: arm64
 Maintainer: Pedro Sebastiao <pedro.jose.sebastiao@tecnico.ulisboa.pt>
-Depends: $linked, gcc, gfortran, make, binutils, git, perl, libperl-dev, libssl-dev, fonts-urw-base35, zip, unzip
+Depends: $linked, gcc, gfortran, make, binutils, git, perl, libperl-dev, libssl-dev, fonts-urw-base35, zip, unzip, init-system-helpers
 Suggests: grace, ghostscript, hdf5-tools, poppler-utils, ffmpeg
 Description: OneFit-Engine ${ofe_version} CLI bundled with Rakupp (development build)
  Nonlinear fitting CLI with the native engine sources pinned for offline setup.
