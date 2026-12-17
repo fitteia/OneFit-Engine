@@ -50,13 +50,12 @@ plotting tools, HDF5 tools, Raku modules, and Minuit are already available.
 Install or update the service with:
 
 ```bash
-./INSTALL -d
+./INSTALL --systemd-daemon --ip=127.0.0.1
 onefite-raku service start --systemd-daemon
 ```
 
-The installer writes the bind settings into `onefite.service`. A fresh
-source install defaults to `127.0.0.1:8142`. Upgrades keep the existing
-settings unless you pass new values. See [service operation](../service.md)
+The installer writes the bind settings into `onefite.service`; a later
+`INSTALL -d` or `upgrade -d` keeps them (`upgrade -d --ip=...` changes them). See [service operation](../service.md)
 and [security](../security.md) before binding beyond loopback.
 
 ## Validate

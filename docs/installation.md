@@ -154,9 +154,9 @@ running in Docker and behaves as if `--docker` were passed, which sets
 --minuit=COUNT             maximum MINUIT internal parameter count (default 1000;
                            MNE is twice this value)
 -d, --systemd-daemon       install and enable a systemd unit
---ip=ADDRESS               service bind address (preserved on upgrade, 127.0.0.1 on fresh install)
---port=PORT                service port (preserved on upgrade, 8142 on fresh install)
---allow-public             permit an explicitly requested non-loopback address
+--ip=ADDRESS               service bind address in the generated unit (default 127.0.0.1)
+--port=PORT                service port (default 8142)
+--allow-public             permit a non-loopback service address
 --shell                    also install a browser-based shell (shellinabox)
 --cernlib                  use the distro's CERNLIB package instead of
                             building MINUIT from source
@@ -259,12 +259,12 @@ onefite service PID
 onefite service log
 ```
 
-Use the command above to start the unit with its configured settings.
-`INSTALL -d` keeps the previous address and port unless you override
-them. A fresh install prints a `NOTE` about the loopback defaults. An
-upgrade prints a `NOTICE` if it keeps a non-loopback address and
-applies `--allow-public`. See [service settings](service.md#rakudo-source-install)
-and [security](security.md) before binding beyond loopback.
+Set the address and port when running `INSTALL -d`, then use the command
+above to start that unit. Regenerating it (`INSTALL -d` or `upgrade -d`
+again) keeps its address and port; `INSTALL -d --change-service --ip=...`
+or `onefite-raku upgrade -d --ip=...` changes them.
+See [service settings](service.md#rakudo-source-install) and
+[security](security.md) before binding beyond loopback.
 
 ## Uninstall
 

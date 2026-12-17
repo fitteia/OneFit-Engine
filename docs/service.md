@@ -45,24 +45,27 @@ onefite service stop
 
 ### Rakudo source install
 
-Use the command that matches how you install or upgrade:
+Install the unit with the desired address and port:
 
 ```bash
-./INSTALL -d
-onefite-raku upgrade -d
+./INSTALL --systemd-daemon --ip=127.0.0.1 --port=8142
 ```
 
-The installer writes the service settings into
-`/etc/systemd/system/onefite.service`. On an upgrade, omitted `--ip` and
-`--port` values come from the existing unit or running service. An
-existing `0.0.0.0:8142` binding therefore stays in place. If the upgrade
-keeps a non-loopback address, a `NOTICE` explains that it also retains
-network access by applying `--allow-public`.
+The installer writes these arguments into
+`/etc/systemd/system/onefite.service`. A later `INSTALL -d` or
+`onefite-raku upgrade -d` keeps that unit's address and port (and
+`--allow-public`). To change them, give `--ip`/`--port` to
+`onefite-raku upgrade -d`, or add `--change-service` to `./INSTALL -d`
+(without it an existing unit keeps its own; older upgrades always pass
+`--ip` and `--port`). A kept public address from an install
+before 1.3.0 (`--ip=*`, `--ip=0.0.0.0`) gets the `--allow-public` 1.3.0
+requires, with a NOTICE. A fresh install with no `--ip` listens on
+`127.0.0.1:8142` and prints a NOTE about that default; for other machines,
+on a trusted, firewalled network:
 
-On a fresh install, a `NOTE` explains that the service defaults to
-`127.0.0.1:8142`, which is reachable only from the same machine. Pass
-`--ip` or `--port` to change those settings. An explicitly requested
-non-loopback address requires `--allow-public`.
+```bash
+./INSTALL -d --ip=0.0.0.0 --allow-public
+```
 
 Start or restart the configured unit:
 
@@ -73,8 +76,8 @@ sudo systemctl restart onefite
 ```
 
 The CLI reloads systemd, enables the unit, and restarts it with the unit's
-settings. To change the bind address or port, pass the corresponding
-option to `INSTALL -d` or `upgrade -d`.
+settings. Pass address and port options to `INSTALL` or `upgrade` when
+regenerating the unit.
 
 ### Debian package
 

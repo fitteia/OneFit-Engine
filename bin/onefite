@@ -487,14 +487,23 @@ are fetched and built too: the default extension (public Florence) unless
 C<--/default-extensions>, plus each C<--extension> given as NAME (from the
 registry) or NAME=URL[@REF]; see F<docs/installation.md>.
 
-C<INSTALL -d> and C<upgrade -d> regenerate the source install's
-C<onefite.service> with C<--ip=127.0.0.1> and C<--port=8142> by default.
-Repeat custom options each time. To retain an existing C<0.0.0.0:8142>
-service on a trusted, firewalled network, use the corresponding command.
+An upgrade keeps the source install's service as it was. C<INSTALL -d>
+over an existing F<onefite.service> keeps its address, port and
+C<--allow-public>; it writes C<--ip>/C<--port> into it only with
+C<--change-service>, which C<upgrade -d> adds when C<--ip> or C<--port> is
+given (an older C<onefite upgrade> always passes both, so they alone are
+no choice). C<upgrade> without C<-d> restarts a background service on its
+address and port. A kept public address (C<*>, C<0.0.0.0>, ...) gets the
+C<--allow-public> 1.3.0 requires, with a NOTICE saying so - also when the
+upgrade runs from 1.2.x. A fresh install, with no earlier unit, gets
+C<127.0.0.1:8142> and a NOTE about that default; a public C<--ip> chosen
+there or with C<--change-service> needs C<--allow-public>.
 
 =begin code :lang<bash>
-./INSTALL -d --ip=0.0.0.0 --port=8142 --allow-public
-onefite-raku upgrade -d --ip=0.0.0.0 --port=8142 --allow-public
+onefite-raku upgrade -d                          # keeps the current address and port
+onefite-raku upgrade -d --ip=127.0.0.1           # makes it loopback-only
+./INSTALL -d --change-service --ip=127.0.0.1     # the same, from the checkout
+./INSTALL -d --ip=0.0.0.0 --allow-public         # a fresh public install
 =end code
 
 C<update> is another name for C<upgrade> (OFE-Go's word). A package install
@@ -1311,11 +1320,11 @@ multi MAIN ('doctor',
 multi MAIN ('upgrade',
 	  Bool :apt(:apt-get(:$dpkg)) = True, #= run apt update/upgrade
       Bool :c(:$compile) = True, #= compile before install
-      Bool :d(:$systemd-daemon) = False, #= rewrite onefite.service (repeat --ip, --port and --allow-public to keep custom settings)
+      Bool :d(:$systemd-daemon) = False, #= rewrite onefite.service (it keeps its --ip, --port and --allow-public unless given)
       Bool :$cernlib = False, #= install cern lib instead of just minuit.a from src
 	  Bool :$docker = False, #= subset of options for a MacOS colima/docker install
 	  Bool :$git = True, #= By default it runs git to pull the package for remote repository
-      Str  :$ip = '127.0.0.1', #= the service's IP (loopback unless --allow-public)
+      Str  :$ip, #= the service's IP: kept from the running service unless given (loopback unless --allow-public)
       Bool :$allow-public = False, #= let the service listen on a non-loopback IP
       Str  :m(:merge-from(:merge-with(:$merge-site))) = '', #= merge remote onefite main/dev branches with local branch
 	  Bool :$macos = False, #= subset of options for a MacOS native install with brew 
@@ -1325,7 +1334,7 @@ multi MAIN ('upgrade',
       Bool :$default-extensions = True, #= install the default extension (public Florence); --/default-extensions to skip
       Str  :$extensions-ref = 'main', #= default git ref for extensions
       Str  :$extensions-transport = '', #= reach registry repositories over https (default), http or ssh
-      Int  :p(:$port) = 8142, #= onefite web service port
+      Int  :p(:$port), #= the service's port: kept from the running service unless given
       Int  :$shell-port = 8100, #= shellinabox port
       Bool :$shell = False, #= install shellinabox
       Bool :$test = False, #= perform tests
@@ -1351,12 +1360,48 @@ multi MAIN ('upgrade',
           $minuit = $<mni>.Int;
       }
   }
+  # the running service, before INSTALL replaces things: its record, or for
+  # one started by 1.2.x (no record) its command line's --ip/--port
+  my %was = web-state() || old-web-engine();
   my $p = shell("sudo systemctl list-units | awk \'/^onefite/ \{print \$1\}\'",:out,:err); 
   shell "sudo service onefite stop" if all($systemd-daemon, !$to-user, !$p.exitcode, $p.out.slurp.Bool);
       
-  shell "cd { ofe-path() } && ./INSTALL  { ($git) ?? '' !! '--no-git'  } { ($to-user) ?? '--to-user' !! '' } { '-/c' unless $compile } { '-d' if $systemd-daemon } { $test ?? '--test' !! '--/test' } --ip=$ip { '--allow-public' if $allow-public } --port=$port { ($merge-site.Bool) ?? '-m=' ~ $merge-site !! '' } { '--cernlib' if $cernlib } { '--shell --shell-port=' ~ $shell-port if $shell } { '--wsl' if $wsl } { '--macos' if $macos } { '--docker' if $docker } { '--no-dpkg' unless $dpkg} --minuit=$minuit { "--extension='$extension'" if $extension.chars } { '--/default-extensions' unless $default-extensions } { '--enable-extensions=' ~ $enable-extensions if $enable-extensions } --extensions-ref='$extensions-ref' { "--extensions-transport='$extensions-transport'" if $extensions-transport.chars } ";
+  shell "cd { ofe-path() } && ./INSTALL  { ($git) ?? '' !! '--no-git'  } { ($to-user) ?? '--to-user' !! '' } { '-/c' unless $compile } { '-d' if $systemd-daemon } { $test ?? '--test' !! '--/test' } { "--ip=$ip" with $ip } { '--allow-public' if $allow-public } { "--port=$port" with $port } { '--change-service' if $systemd-daemon && ($ip.defined || $port.defined) } { ($merge-site.Bool) ?? '-m=' ~ $merge-site !! '' } { '--cernlib' if $cernlib } { '--shell --shell-port=' ~ $shell-port if $shell } { '--wsl' if $wsl } { '--macos' if $macos } { '--docker' if $docker } { '--no-dpkg' unless $dpkg} --minuit=$minuit { "--extension='$extension'" if $extension.chars } { '--/default-extensions' unless $default-extensions } { '--enable-extensions=' ~ $enable-extensions if $enable-extensions } --extensions-ref='$extensions-ref' { "--extensions-transport='$extensions-transport'" if $extensions-transport.chars } ";
 
-  MAIN('service','start',:systemd-daemon(all($systemd-daemon,!$to-user)),ip => $ip, port => $port)
+  # the service comes back as it was (Pedro, 17 Dec): the unit keeps its
+  # own settings (INSTALL), a background service its recorded address and
+  # port - a public one with the --allow-public 1.3.0 requires, said so
+  my $use-ip = $ip // %was<ip> // Str;
+  my $use-port = $port // %was<asked> // Int;
+  # a recorded public service had --allow-public (it is refused without)
+  %was<allow-public> = True if %was<ip> && !%was<old> && !is-loopback(%was<ip>);
+  my $public = $allow-public || (!$ip.defined && %was<allow-public>.so);
+  # a 1.2.x service (no record): service start would not find it
+  run 'kill', '-9', ~%was<pid> if %was<old> && !$systemd-daemon;
+  if !$ip.defined && %was<ip> && !is-loopback(%was<ip>) && !$public && !$systemd-daemon {
+      $public = True;
+      note "===> NOTICE: kept the web service's address {%was<ip>} (public){ " and port $_" with $use-port }. Since 1.3.0 a public address needs --allow-public, so it was added. For this machine only: onefite-raku service start --ip=127.0.0.1";
+  }
+  elsif !$systemd-daemon && !$ip.defined && %was<ip> {
+      note "===> NOTE: kept the web service's address {%was<ip>}{ ' (public, --allow-public)' if $public }{ " and port $_" with $use-port }";
+  }
+  MAIN('service','start', :systemd-daemon(all($systemd-daemon,!$to-user)),
+      |(ip => $_ with $use-ip), |(port => $_ with $use-port), allow-public => $public)
+}
+
+# A web service of this user started before records existed (1.2.x): its
+# pid, ip, asked port and --allow-public from its command line, %() when
+# there is none. Only upgrade uses it: service start knows recorded
+# services only, so the upgrade stops this one itself.
+sub old-web-engine(--> Hash) {
+    my $p = run 'ps', '-u', ~$*USER, '-o', 'pid=,args=', :out, :err;
+    my $ = $p.err.slurp(:close);
+    my $l = $p.out.slurp(:close).lines.first(*.contains('start-web-engine')) // return %();
+    my %w = pid => +$l.words[0], old => True;
+    %w<ip> = ~$0 if $l ~~ / '--ip=' (\S+) /;
+    %w<asked> = +$0 if $l ~~ / ['--port=' | '-p='] (\d+) /;
+    %w<allow-public> = True if $l.contains('--allow-public');
+    %w
 }
 
 #|(onefite update: the same as onefite upgrade)
@@ -1376,7 +1421,7 @@ multi MAIN ('uninstall'){
 #|(onefite web service start)
 multi MAIN ('service','start',	
       Bool :d(:$systemd-daemon) = False, #= restart the systemd unit with its configured settings
-      Str  :$ip = '127.0.0.1', #= listen on IP (loopback unless --allow-public)
+      Str  :$ip is copy, #= listen on IP (default 127.0.0.1; loopback unless --allow-public)
       Int  :p(:$port) = 8142, #= web service port
       Bool :$allow-public = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
       Str  :$allowed-hosts = '', #= comma-separated extra host names browsers may use
@@ -1397,6 +1442,7 @@ multi MAIN ('service','start',
 	    exit run('sudo', 'systemctl', 'restart', $unit).exitcode;
 	  }
    	  else {
+	  	without $ip { $ip = '127.0.0.1'; default-ip-note() }
 	  	# refused before the running service is stopped, as start-web-engine would
 	  	try check-bind($ip, $allow-public);
 	  	with $! { note "===> {.message.chomp}"; exit 2 }
@@ -1531,13 +1577,44 @@ sub move-aside(IO::Path:D $path) {
 	# left under its private name rather than lost
 }
 
+# No --ip given: the default, said so (Pedro, 17 Dec: call attention to the
+# new default). service start says it on the terminal; start-web-engine also
+# in the service log.
+constant DEFAULT-IP-NOTE = "NOTE: the web service listens on 127.0.0.1 (this machine only) - the default since 1.3.0. "
+	~ "For other machines: --ip=ADDRESS --allow-public (anyone who reaches it can run fits)";
+sub default-ip-note() { note "===> {DEFAULT-IP-NOTE}"; $*ERR.flush }
+
+# An upgrade from 1.2.x (Pedro, 17 Dec: it keeps the previous settings
+# running): that version's upgrade restarts a background service with its
+# own service start, which passes --ip=0.0.0.0 and knows no --allow-public.
+# INSTALL, seeing such a service running public, leaves a marker with its
+# port; the restart on that port within the hour is let through once, with
+# a NOTICE. Any start removes the marker.
+sub keep-public-marker(--> IO::Path) { "{ log-dir() }/web-service-keep-public.json".IO }
+sub kept-public(Str $ip, Int $port, Bool $allow-public --> Str) {
+	my $m = keep-public-marker();
+	return Str unless $m.f;
+	my %k = (try from-json($m.slurp)) // %();
+	try $m.unlink;
+	return Str if $allow-public || is-loopback($ip);
+	return Str unless %k<port> ~~ Int && %k<port> == $port && %k<time> ~~ Int && time - %k<time> < 3600;
+	"NOTICE: kept the web service's public address $ip and port $port from before the upgrade. "
+	  ~ "Since 1.3.0 a public address needs --allow-public, so it was added. "
+	  ~ "For this machine only: onefite-raku service start --ip=127.0.0.1"
+}
+
 #|(onefite web engine)
 multi MAIN ('start-web-engine',
-		Str :$ip = '127.0.0.1', #= listen on IP (loopback unless --allow-public)
+		Str :$ip is copy, #= listen on IP (default 127.0.0.1; loopback unless --allow-public)
 		:p(:$port) = 8142, #= onefite web service port
-		Bool :$allow-public = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
+		Bool :$allow-public is copy = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
 		Str :$allowed-hosts = '', #= comma-separated extra host names browsers may use (IP addresses, localhost and this machine's name always work)
 	   ){
+	my $default-note = do without $ip { $ip = '127.0.0.1'; DEFAULT-IP-NOTE };
+	# an upgrade from 1.2.x restarts its public service as it was: that
+	# version's service start has no --allow-public (see keep-public-marker)
+	my $kept-note = kept-public($ip, +$port, $allow-public);
+	$allow-public = True if $kept-note;
 	# loopback unless --allow-public, loudly when public (as OFE-GUI)
 	my $public = do { CATCH { default { note "===> {.message.chomp}"; exit 2 } }; check-bind($ip, $allow-public) };
 	my $log-file=service-log();
@@ -1546,7 +1623,7 @@ multi MAIN ('start-web-engine',
 	# Cro is loaded here, for the web service only (OneFit::Web)
 	# a taken port: the next free one (never OFE-GUI's 8143), said loudly
 	my ($use-port, $warning) = choose-port($ip, $port, how => port-setting());
-	for $public, $warning -> $w {
+	for $default-note, $kept-note, $public, $warning -> $w {
 		next without $w;
 		note "===> $w";
 		$*ERR.flush;  # seen at once, also when not a terminal (a service log)
@@ -2448,7 +2525,7 @@ EOT
 	my $service = $daemon && !$p.exitcode ?? $p.out.slurp(:close).contains("active (running)") !! False;
 	if $service {
 	    put "testing localhost onefite web service... ";
-	    my $result = "curl --silent -F \"file=\@zone12.dat\" -F \"autox=yes\" -F \"logx=yes\" -F \"function=Mz[-2<2](t,M0,Mi,T1[0.01<3])=Mi \+ (M0-Mi)*exp(-t/T1)\" http://127.0.0.1:8142/fit --output ofe-test.log";
+	    my $result = "curl --silent -F \"file=\@zone12.dat\" -F \"autox=yes\" -F \"logx=yes\" -F \"function=Mz[-2<2](t,M0,Mi,T1[0.01<3])=Mi \+ (M0-Mi)*exp(-t/T1)\" http://127.0.0.1:{ web-state()<port> // 8142 }/fit --output ofe-test.log";
 	    say $result if $verbose;
 	    $result = shell("cd /tmp && $result");
 		if !$result.exitcode {
@@ -2463,7 +2540,7 @@ EOT
 	   	my $pid = shell("$self service PID",:out).out.slurp(:close);
 		if $pid ~~ /\d/ { # "service PID" prints nothing when it is off
 			say "onefite is running with PID: $pid";
-			my $result = "curl --silent -F \"file=\@zone12.dat\" -F \"autox=yes\" -F \"logx=yes\" -F \"function=Mz[-2<2](t,M0,Mi,T1[0.01<3])=Mi \\+ (M0-Mi)*exp(-t/T1)\" http://127.0.0.1:8142/fit --output ofe-test.log";
+			my $result = "curl --silent -F \"file=\@zone12.dat\" -F \"autox=yes\" -F \"logx=yes\" -F \"function=Mz[-2<2](t,M0,Mi,T1[0.01<3])=Mi \\+ (M0-Mi)*exp(-t/T1)\" http://127.0.0.1:{ web-state()<port> // 8142 }/fit --output ofe-test.log";
 			say $result if $verbose;
 	   		$result = shell("cd /tmp && $result");
 			if !$result.exitcode {

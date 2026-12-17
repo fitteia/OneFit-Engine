@@ -45,19 +45,25 @@ Use `onefite --help`/`onefite man` for the current signature.
 ### Preserve source service settings
 
 `onefite-raku upgrade -d` invokes `INSTALL -d` and restarts
-`onefite.service`. Both commands keep the existing service address and
-port when those options are omitted, including an existing
-`0.0.0.0:8142` binding.
+`onefite.service`. Both keep the address and port (and `--allow-public`)
+of the existing unit, so the service comes back as it was; `upgrade`
+without `-d` restarts a background service on its address and port. This
+holds also for an upgrade started from 1.2.x, whose `onefite upgrade`
+passes `--ip=0.0.0.0 --port=8142` on its own. A kept public address (for
+example `--ip=*` from an install before 1.3.0) gets the `--allow-public`
+that 1.3.0 requires, and a NOTICE says so:
 
-```bash
-onefite-raku upgrade -d
+```text
+===> NOTICE: kept the web service's address * (public) and port 8142 from your onefite.service. Since 1.3.0 a public address needs --allow-public, so it was added. For this machine only: onefite-raku upgrade -d --ip=127.0.0.1
 ```
 
-A `NOTICE` means the upgrade kept a non-loopback address and applied
-`--allow-public` to preserve access. When you explicitly select a
-non-loopback `--ip`, pass `--allow-public` as well. A fresh install
-prints a `NOTE` explaining the default loopback binding at
-`127.0.0.1:8142`.
+To change the settings, give them (`upgrade -d` then passes
+`--change-service` to `INSTALL`):
+
+```bash
+onefite-raku upgrade -d --ip=127.0.0.1                 # this machine only
+./INSTALL -d --change-service --ip=127.0.0.1          # the same, from the checkout
+```
 
 ### Debian package upgrades
 

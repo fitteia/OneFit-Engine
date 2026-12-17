@@ -7,7 +7,7 @@ use OneFit::WebState;
 # real service: a public address needs --allow-public, and a request naming
 # a host that is not this machine's is refused (403).
 
-plan 7;
+plan 9;
 
 my $ip = '127.0.0.1';
 my $port = (21000, 21050 ... 60000).first(-> $p { port-free($ip, $p) && port-free($ip, $p + 1) });
@@ -44,3 +44,20 @@ my $evil = get("evil.example:$port");
 like $evil, /^ 'HTTP/1.1 403' /, 'an unknown host name: refused (403)';
 like $evil, / '--allowed-hosts=evil.example' /, '... saying how to allow it';
 $svc.kill(SIGKILL);
+
+# No --ip: the default, with the NOTE that calls attention to it (Pedro, 17 Dec)
+{
+    my $p2 = ($port + 2 ..^ $port + 40).first({ port-free($ip, $_) });
+    my $note = Promise.new;
+    my $err = '';
+    my $s2 = Proc::Async.new(|onefite-cmd(), 'start-web-engine', "--port=$p2");
+    $s2.stdout.tap(-> $ {});
+    $s2.stderr.tap(-> $e { $err ~= $e; $note.keep if $err.contains('NOTE') && $note.status ~~ Planned });
+    my $d2 = $s2.start(:ENV(%env));
+    await Promise.anyof($note, Promise.in(120));
+    my $up2 = False;
+    for ^120 { if !port-free($ip, $p2) { $up2 = True; last }; sleep 0.5 }
+    $s2.kill(SIGKILL);
+    like $err, / 'NOTE: the web service listens on 127.0.0.1' .* '--allow-public' /, 'no --ip: a NOTE on the default';
+    ok $up2, '... and it serves on 127.0.0.1';
+}
