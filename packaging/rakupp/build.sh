@@ -175,6 +175,8 @@ install -m 755 "$here/postinst" "$stage/DEBIAN/postinst"
 install -m 755 "$here/prerm" "$stage/DEBIAN/prerm"
 install -m 755 "$here/postrm" "$stage/DEBIAN/postrm"
 install -Dm 644 "$here/onefite-rakupp.service" "$stage/usr/lib/systemd/system/onefite-rakupp.service"
+install -Dm 644 "$here/onefite-rakupp.default" "$stage/etc/default/onefite-rakupp"
+printf '%s\n' /etc/default/onefite-rakupp > "$stage/DEBIAN/conffiles"
 
 # Derive the linked system dependencies from the actual executable.
 (

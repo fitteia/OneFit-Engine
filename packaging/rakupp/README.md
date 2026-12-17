@@ -51,8 +51,8 @@ release being pinned. An upstream fix may land before a release includes it.
 ## Package contents and build modes
 
 The package carries the engine source commits in `sources.lock`, using the
-same manifest as OFE-Go's offline installer. The MINUIT pin records the
-revision used for the OFE-Raku 1.2.2 comparison on .116. The preview workflow
+same manifest as OFE-Go's offline installer. The MINUIT pin includes the
+clean-target fix for fresh builds. The preview workflow
 checks installation, version, protocol, runtime path, a real fit, reinstall,
 removal and purge. Plain removal keeps the private engine tree for a
 reinstall. Purge removes that tree, including its extension checkouts.
@@ -60,9 +60,12 @@ Extension repositories stored elsewhere and each user's
 `~/.local/share/onefite-rakupp` stay in place.
 
 On systemd hosts, installation enables and starts `onefite-rakupp.service`
-after the fitting engine is configured. It listens on `127.0.0.1:8142`
-and reports the port in its journal if it moves to a free port, skipping
-OFE-GUI's port 8143. It runs under a dynamic systemd account and keeps its
+after the fitting engine is configured. It listens on loopback and reads
+its preferred port from `/etc/default/onefite-rakupp` (`PORT=8142` by
+default). Edit that file and run `sudo systemctl restart onefite-rakupp`
+to change the port. If the preferred port is taken, the service moves to
+a free port, skips OFE-GUI's port 8143 and reports the port in its journal.
+It runs under a dynamic systemd account and keeps its
 web jobs and logs in `/var/lib/onefite-rakupp`. Package removal and purge
 preserve that service data. Installation respects the local Debian
 service policy and upgrades preserve an administrator's disablement.

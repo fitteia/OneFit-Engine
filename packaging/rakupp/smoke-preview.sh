@@ -32,7 +32,9 @@ fi
 if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     onefite-rakupp doctor
     service_link=/etc/systemd/system/multi-user.target.wants/onefite-rakupp.service
+    service_config=/etc/default/onefite-rakupp
     test -L "$service_link"
+    grep -Fxq 'PORT=8142' "$service_config"
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     (
@@ -42,13 +44,16 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
             { cat fit.log; exit 1; }
         grep '^linear, 5, 9.1,' fit.log
     )
+    printf 'PORT=8242\n' > "$service_config"
     dpkg -i ./onefite-rakupp_*.deb > "$work/reinstall.log" 2>&1 ||
         { cat "$work/reinstall.log"; exit 1; }
     grep 'nothing rebuilt' "$work/reinstall.log"
+    grep -Fxq 'PORT=8242' "$service_config"
     dpkg -r onefite-rakupp
     test ! -e /usr/bin/onefite-rakupp
     test ! -L /usr/bin/onefite-raku++
     test -f "$root/etc/engine.json"
+    grep -Fxq 'PORT=8242' "$service_config"
     state="$HOME/.local/share/onefite-rakupp"
     mkdir -p "$state"
     touch "$state/purge-test"
@@ -56,4 +61,5 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     test ! -e "$root"
     test -f "$state/purge-test"
     test ! -L "$service_link"
+    test ! -e "$service_config"
 fi

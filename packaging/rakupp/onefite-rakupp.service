@@ -9,8 +9,10 @@ StateDirectory=onefite-rakupp
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/onefite-rakupp
 Environment=HOME=/var/lib/onefite-rakupp
+Environment=PORT=8142
+EnvironmentFile=-/etc/default/onefite-rakupp
 ExecStartPre=/usr/bin/mkdir -p /var/lib/onefite-rakupp/.local/share/onefite-rakupp/log
-ExecStart=/usr/bin/onefite-rakupp start-web-engine --ip=127.0.0.1 --port=8142
+ExecStart=/usr/bin/onefite-rakupp start-web-engine --ip=127.0.0.1 --port=${PORT}
 Restart=on-failure
 RestartSec=2
 
