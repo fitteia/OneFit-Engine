@@ -14,7 +14,7 @@ use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 # - package layout (etc/package-layout, the compiled onefite-rakupp):
 #   everything inside the root, the log and archive in the user's home.
 
-plan 29;
+plan 32;
 
 my $tmp = "/tmp/OneFit-Engine-test-ofe-path-$*PID".IO;
 $tmp.mkdir;
@@ -105,25 +105,30 @@ is-deeply @$l2.List, @$l1.List, '--ofe-path DIR, before the command: the same' o
 my ($c3, $l3, $e3) = onefite('path', '--archive', "--ofe-path=$src", env => %(OFE_PATH => '/opt/onefite-go'));
 is-deeply @$l3.List, ("$src/../log/arc",), '--ofe-path with OFE_PATH set: --ofe-path wins, OFE_PATH ignored' or diag $e3;
 
+my ($cl, $ll, $el) = onefite('path', '--log', "--ofe-path=$src");
+is-deeply @$ll.List, ("$src/../log",), 'path --log: the log folder alone (it printed every path)' or diag $el;
+
 my $pkg = $tmp.add('package').Str;
 "$pkg/etc".IO.mkdir;
 "$pkg/etc/package-layout".IO.spurt: '';
-my $home = $tmp.add('home').Str;
-$home.IO.mkdir;
-my ($c4, $l4, $e4) = onefite('path', "--ofe-path=$pkg", env => %(HOME => $home));
+my ($c4, $l4, $e4) = onefite('path', "--ofe-path=$pkg");
 is-deeply @$l4.List, ($pkg, "$pkg/t", "$pkg/examples", "$pkg/lib", "$pkg/bin", "$pkg/bin",
-    "$home/.local/share/onefite-rakupp/log", "$pkg/src/c-code", "$pkg/etc", "$home/.local/share/onefite-rakupp/log/arc"),
+    "$*HOME/.local/share/onefite-rakupp/log", "$pkg/src/c-code", "$pkg/etc", "$*HOME/.local/share/onefite-rakupp/log/arc"),
     '--ofe-path=DIR of a package: inside DIR, the log and archive in HOME' or diag $e4;
 
 # the package has no zef: --version names the package and its root
 copy OFE-PATH ~ '/META6.json', "$pkg/META6.json";
-my ($cv, $lv, $ev) = onefite('--version', "--ofe-path=$pkg", env => %(PATH => '/usr/bin:/bin', HOME => $home));
+my ($cv, $lv, $ev) = onefite('--version', "--ofe-path=$pkg", env => %(PATH => '/usr/bin:/bin'));
 ok $cv == 0 && $lv.join("\n").contains("(onefite-rakupp package, $pkg)"), '--version in the package layout: no zef, names the root' or diag "$cv {$lv.join("\n")} $ev";
 
 my ($c5, $l5, $e5) = onefite('path', "--ofe-path={$tmp.add('missing')}");
 ok $c5 == 2 && $e5.contains('is not a folder'), '--ofe-path of a missing folder: refused' or diag "$c5 $e5";
 my ($c6, $l6, $e6) = onefite('path', '--ofe-path');
 ok $c6 == 2 && $e6.contains('needs a folder'), '--ofe-path without a folder: refused' or diag "$c6 $e6";
+my ($c6b, $l6b, $e6b) = onefite('path', '--ofe-path=');
+ok $c6b == 2 && $e6b.contains('needs a folder'), '--ofe-path= (empty): refused, no exception' or diag "$c6b $e6b";
+my ($c6c, $l6c, $e6c) = onefite('path', '--', "--ofe-path=$src");
+ok $c6c != 0 && !$e6c.contains('is not a folder') && @$l6c.join ne @$l1.join, '--ofe-path after --: an ordinary argument, not the option' or diag "$c6c {@$l6c.join(' ')} $e6c";
 
 # ---- a real fit with OFE_PATH pointing elsewhere -----------------------
 my $w = $tmp.add('fit');

@@ -16,6 +16,8 @@
     "OneFit::Batch": "lib/OneFit/Batch.rakumod",
     "OneFit::Doctor": "lib/OneFit/Doctor.rakumod",
     "OneFit::Path": "lib/OneFit/Path.rakumod",
+    "OneFit::Web": "lib/OneFit/Web.rakumod",
+    "X::OFE::BadRequest": "lib/X/OFE/BadRequest.rakumod",
     "OneFit::InverseLaplace": "lib/OneFit/InverseLaplace.rakumod",
     "OneFit::Condition": "lib/OneFit/Condition.rakumod",
     "OneFit::SAV": "lib/OneFit/SAV.rakumod",

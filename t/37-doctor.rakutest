@@ -55,10 +55,13 @@ sub engine-tree(IO::Path $top, Bool :$package = False) {
     $root
 }
 
-my $home = $tmp.add('home');
-$home.mkdir;
 sub doctor(IO::Path $root, :%env) {
-    my %e = PATH => ~$bin, HOME => ~$home, OFE_URW_FONTS => ~$fonts;
+    # this environment (HOME too: a source install may keep its Raku
+    # modules under it), with only the stand-ins on PATH and no OFE_PATH
+    my %e = %*ENV;
+    %e<OFE_PATH>:delete;
+    %e<PATH> = ~$bin;
+    %e<OFE_URW_FONTS> = ~$fonts;
     %e{.key} = .value for %env;
     my $p = run |onefite-cmd(OFE-PATH), 'doctor', "--ofe-path=$root", :out, :err, env => %e;
     my $out = $p.out.slurp(:close);
@@ -136,7 +139,7 @@ ok $l7[0].starts-with('onefite-rakupp 7.7.7') && $l7[0].contains("engine root $p
     '... named onefite-rakupp, package layout' or diag $l7[0];
 ok line($l7, 'pdf2mp4 helper').ends-with("$pkg/bin/pdf2mp4") && line($l7, 'built-in aliases').contains("$pkg/etc/aliases.json"),
     '... pdf2mp4 and aliases inside the root';
-like line($l7, 'log folder'), / "$home/.local/share/onefite-rakupp/log" /, '... the log folder in the user\'s home';
+like line($l7, 'log folder'), / "$*HOME/.local/share/onefite-rakupp/log" /, '... the log folder in the user\'s home';
 like line($l7, 'engine build'), / ^ 'OK' .* 'built from aaaa1111, as ' .* 'sources.json' /, '... engine build: as the pinned sources';
 $pkg.add('share/engine-sources/sources.json').spurt: '{ "onefite-c-code" : { "commit" : "bbbb2222" } }';
 my ($c8, $l8, $e8) = doctor($pkg);

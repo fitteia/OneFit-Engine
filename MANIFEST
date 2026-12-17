@@ -50,6 +50,7 @@ examples/command-line/10-stelar-hdf5-raku.me
 examples/command-line/test-data/C12-60.zip
 lib/OneFit.rakumod
 lib/OneFit/Batch.rakumod
+lib/OneFit/Doctor.rakumod
 lib/OneFit/InverseLaplace.rakumod
 lib/OneFit/Condition.rakumod
 lib/OneFit/Engine/Agrs.rakumod
@@ -66,7 +67,10 @@ lib/OneFit/Engine/Parameters.rakumod
 lib/OneFit/Engine/Parfiles.rakumod
 lib/OneFit/Engine/Stpfiles.rakumod
 lib/OneFit/Engine/Titles.rakumod
+lib/OneFit/Path.rakumod
 lib/OneFit/SAV.rakumod
+lib/OneFit/Web.rakumod
+lib/X/OFE/BadRequest.rakumod
 makefile
 onefite.1
 post-install.sh
@@ -121,6 +125,8 @@ t/3/data3-constant-err.dat
 t/3/data3-err-1.dat
 t/3/data3.dat
 t/3/test3.sav
+t/36-ofe-path.rakutest
+t/37-doctor.rakutest
 t/4/fitenv.stp
 t/4/test4.sav
 t/5/fitenv1.stp
@@ -143,4 +149,5 @@ t/8/fit.out
 t/8/test8.sav
 t/9/Master-MIXED.sav
 t/9/res.txt
+t/lib/OneFiteTest.rakumod
 test-ofe-in-docker-sandbox.sh
