@@ -79,6 +79,11 @@ multi MAIN (
   	
 	my %cpus = ("x86_64"  => "amd64", "aarch64" => "arm64", "arm64" => "arm64");
 
+	# the service refuses a non-loopback IP without --allow-public: say so
+	# before anything is updated, installed or built
+	die "--ip=$ip is not loopback: add --allow-public (anyone who reaches the web service can run fits) or use --ip=127.0.0.1\n"
+	    if $systemd-daemon && !$allow-public && !loopback-ip($ip);
+
    	if $git {
 		# INSTALL's own substitutions (makefile, %OFE-PATH%) go aside; the
 		# checkout updates as the C and minuit ones do (a replaced history
@@ -194,10 +199,6 @@ multi MAIN (
 	# them off by default (an explicit --test overrides that)
 	$test //= True;
 
-	# the service refuses a non-loopback IP without --allow-public: say so
-	# before building anything
-	die "--ip=$ip is not loopback: add --allow-public (anyone who reaches the web service can run fits) or use --ip=127.0.0.1\n"
-	    if $systemd-daemon && !$allow-public && !loopback-ip($ip);
 
 
    	uninstall() if $Uninstall;
