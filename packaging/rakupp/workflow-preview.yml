@@ -1,0 +1,41 @@
+name: Build OFE-Raku Debian preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build on Debian 13 ARM64
+        run: |
+          docker build --tag ofe-rakupp-builder packaging/rakupp
+          mkdir artifact
+          docker run --rm --volume "$PWD:/src:ro" --volume "$PWD/artifact:/out" \
+            ofe-rakupp-builder bash /src/packaging/rakupp/build.sh /out
+      - name: Verify the preview in a fresh container
+        run: |
+          docker build --target smoke --tag ofe-rakupp-smoke packaging/rakupp
+          docker run --rm --network none --volume "$PWD/artifact:/out:ro" \
+            ofe-rakupp-smoke sh -ec '
+              cd /out
+              sha256sum -c SHA256SUMS
+              dpkg-deb -x ./onefite-rakupp_*.deb /
+              test -z "$(command -v raku || true)"
+              test -z "$(command -v rakudo || true)"
+              test -z "$(command -v rakupp || true)"
+              version=$(onefite-rakupp --version)
+              printf "%s\n" "$version" | grep -F "OneFit-Engine version:"
+              test "$(onefite-raku++ inverse-laplace --protocol-version)" = 5
+              test "$(OFE_PATH=/opt/onefite-go onefite-rakupp path --src)" = /opt/onefite-rakupp
+            '
+      - name: Upload the unpublished preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: onefite-rakupp-preview-arm64-${{ github.sha }}
+          path: artifact/
+          if-no-files-found: error

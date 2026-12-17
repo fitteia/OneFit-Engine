@@ -1,0 +1,5 @@
+#!/bin/sh
+# OFE calls plot-go and several fitting helpers by name.
+root=/opt/onefite-rakupp
+export PATH="$root/bin:$PATH"
+exec "$root/bin/onefite-rakupp" "$@"
