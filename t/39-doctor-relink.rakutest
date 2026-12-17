@@ -11,25 +11,32 @@ use nqp;
 # in for zef's launcher and /usr/local/bin (ONEFITE_LAUNCHER,
 # ONEFITE_LINK_DIR), so nothing outside the test folder is touched.
 
-plan 19;
+plan 18;
 
 my $tmp = "/tmp/OneFit-Engine-test-relink-$*PID".IO;
 $tmp.mkdir;
 END { run 'rm', '-rf', ~$tmp if $tmp.d }
 
-my $launcher = $tmp.add('site/bin/onefite');
+# zef's launcher for onefite, as it writes it
+my $zef-launcher = "#!/usr/bin/env rakudo\nsub MAIN(*@, *%) \{\n    CompUnit::RepositoryRegistry.run-script(\"onefite\");\n}\n";
+# paths with an apostrophe and a space: never inside a shell command
+my $launcher = $tmp.add("it's site/bin/onefite");
 $launcher.parent.mkdir;
-$launcher.spurt: "#!/usr/bin/env rakudo\n# zef's launcher stand-in\n";
+$launcher.spurt: $zef-launcher;
 my $old-raku = $tmp.add('old/bin/onefite');
 $old-raku.parent.mkdir;
-$old-raku.spurt: "#!/usr/bin/env rakudo\n# an older Raku install\n";
+$old-raku.spurt: $zef-launcher;
 my $go = $tmp.add('opt/onefite-go/bin/onefite');
 $go.parent.mkdir;
 $go.spurt: "\x7fELF go binary stand-in\n";
+my $other = $tmp.add('other/bin/tool');
+$other.parent.mkdir;
+$other.spurt: "#!/bin/sh\necho another program\n";
 
-my $links = $tmp.add('usr-local-bin');
+my $links = $tmp.add("usr local's bin");
 $links.mkdir;
 sub target(Str $name) { my $l = $links.add($name); $l.l ?? nqp::readlink(~$l) !! ($l.e ?? 'FILE' !! '') }
+sub clear() { .unlink for $links.dir }
 
 sub relink(*@a, :$package) {
     my %e = %*ENV;
@@ -43,9 +50,9 @@ sub relink(*@a, :$package) {
     ($p.exitcode, $err)
 }
 
-# ---- a fresh machine
+# ---- a fresh machine (the paths have an apostrophe and spaces)
 my ($c1, $e1) = relink();
-is target('onefite-raku'), ~$launcher, 'onefite-raku linked to the launcher' or diag $e1;
+is target('onefite-raku'), ~$launcher, 'onefite-raku linked to the launcher, through paths with an apostrophe' or diag $e1;
 is target('onefite'), ~$launcher, 'onefite linked too (none was there)';
 like $e1, / 'linked ' .* 'onefite-raku' /, '... and says so';
 
@@ -56,54 +63,46 @@ is-deeply $links.dir.map({ .basename => target(.basename) }).sort.List, $before,
 nok $e2 ~~ / 'linked' /, '... and links nothing';
 
 # ---- OFE-Go installed first: it keeps the plain name
-.unlink for $links.dir;
+clear();
 $go.symlink($links.add('onefite'));
 my ($c3, $e3) = relink();
 is target('onefite'), ~$go, 'onefite leading to OFE-Go: kept';
 like $e3, / 'keeping ' .* 'not this engine' /, '... and reported';
 is target('onefite-raku'), ~$launcher, '... onefite-raku linked all the same';
 
-# ---- ours, leading elsewhere: corrected
-.unlink for $links.dir;
+# ---- an older OneFit-Engine Raku launcher: pointed at this one
+clear();
 $old-raku.symlink($links.add('onefite-raku'));
 $old-raku.symlink($links.add('onefite'));
 relink();
-is target('onefite-raku'), ~$launcher, 'onefite-raku leading to an older Raku install: corrected';
-is target('onefite'), ~$launcher, 'onefite leading to a Raku launcher: corrected';
+is target('onefite-raku'), ~$launcher, 'onefite-raku leading to a OneFit-Engine Raku launcher: pointed at this one';
+is target('onefite'), ~$launcher, 'onefite leading to a OneFit-Engine Raku launcher: pointed at this one';
 
-# ---- a dead link of ours: corrected
-.unlink for $links.dir;
+# ---- not ours: never replaced (Codex review of 9acc480e)
+clear();
+$other.symlink($links.add('onefite-raku'));
 $tmp.add('gone/onefite').symlink($links.add('onefite'));
-relink();
-is target('onefite'), ~$launcher, 'a dead onefite link: corrected';
+my ($c5, $e5) = relink();
+is target('onefite-raku'), ~$other, 'a live onefite-raku link to another program: kept';
+is target('onefite'), ~$tmp.add('gone/onefite'), 'a dead onefite link (nothing shows whose): kept';
+like $e5, / 'dead link' /, '... and reported';
 
 # ---- a real file is never replaced
-.unlink for $links.dir;
+clear();
 $links.add('onefite-raku').spurt: "someone's own\n";
-my ($c4, $e4) = relink();
+my ($c6, $e6) = relink();
 is $links.add('onefite-raku').slurp, "someone's own\n", 'a file named onefite-raku: left alone';
-like $e4, / 'WARNING' .* 'not a link' /, '... with a warning';
-
-# ---- --alias
-.unlink for $links.dir;
-$go.symlink($links.add('ofego'));
-my ($c5, $e5) = relink('--alias=ofe,ofego');
-is target('ofe'), ~$launcher, '--alias: the name linked to the launcher';
-is target('ofego'), ~$go, '--alias: a name leading to OFE-Go is kept';
-my ($c6, $e6) = relink('--alias=../evil');
-ok $c6 == 1 && $e6.contains('not a command name'), '--alias with a path: refused' or diag $e6;
+like $e6, / 'WARNING' .* 'not a link' /, '... with a warning';
 
 # ---- a package: dpkg's commands, nothing linked
 my $pkg = $tmp.add('pkg');
 $pkg.add('etc').mkdir;
 $pkg.add('etc/package-layout').spurt: '';
-.unlink for $links.dir;
+clear();
 my ($c7, $e7) = relink(:package);
 ok $e7.contains('nothing to link') && !$links.dir.elems, 'a package: nothing linked, and says why' or diag $e7;
-my ($c8, $e8) = relink('--alias=x', :package);
-ok $c8 == 1 && $e8.contains("package's"), 'a package with --alias: refused' or diag $e8;
 
-# ---- the option needs --relink
-my $p = run |onefite-cmd(), 'doctor', '--alias=x', :out, :err;
-my $err = $p.err.slurp(:close); $p.out.slurp(:close);
-ok $p.exitcode == 2 && $err.contains('--alias needs --relink'), '--alias without --relink: exit 2' or diag $err;
+# ---- no --alias (plan D5: OFE-Raku has its own alias commands)
+my ($c8, $e8) = relink('--alias=x');
+ok $c8 != 0 && !$links.dir.elems, 'doctor --alias: not an option' or diag "$c8 $e8";
+ok $e8 ~~ / 'Usage' /, '... the usage shown';

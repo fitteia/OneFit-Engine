@@ -129,14 +129,15 @@ our sub doctor-install(
 # ---- onefite doctor --relink ------------------------------------------------
 #
 # Restores this install's own command links without building anything, with
-# INSTALL's rules (and OFE-Go's doctor --relink's): a missing link is made, a
-# link of ours that leads elsewhere is corrected, a link or file that is not
-# ours is reported and never taken over.
+# INSTALL's rules (and OFE-Go's doctor --relink's): a missing link is made, and
+# a link that leads to a live OneFit-Engine Raku launcher (this install's, or an
+# older path of it) is pointed at this one. Anything else - a file, a link to
+# another program, a dead link (nothing shows whose it was) - is reported and
+# never replaced.
 #
-#  - a source install to the site: in /usr/local/bin, onefite-raku and each
-#    --alias name, and onefite only while it is missing or already leads to a
-#    Raku launcher (the engine installed first keeps the plain name: OFE-Go's
-#    is left alone);
+#  - a source install to the site: /usr/local/bin/onefite-raku, and
+#    /usr/local/bin/onefite while it is missing or already a Raku launcher's
+#    (the engine installed first keeps the plain name: OFE-Go's is left alone);
 #  - a source install to one user: onefite in the install's own bin folder;
 #  - a package: its commands are dpkg's (/usr/bin/onefite-rakupp and
 #    onefite-raku++), so nothing to link.
@@ -158,35 +159,32 @@ sub raku-launcher(--> Str) {
     ''
 }
 
-# A link that leads to a Raku launcher (or to nothing any more): INSTALL's
-# raku-onefite-link - a script run by rakudo.
-sub leads-to-raku(IO::Path $link --> Bool) {
-    return False unless $link.l;
-    my $target = $link.resolve;
-    return True unless $target.e;
-    my $head = try { my $fh = $target.open(:bin); LEAVE $fh.close; $fh.read(512).decode('latin-1') } // '';
-    so $head ~~ / rakudo | perl6 | 'CompUnit::RepositoryRegistry' /
+# A live OneFit-Engine Raku launcher: the script zef writes for onefite
+# (#!/usr/bin/env rakudo ... CompUnit::RepositoryRegistry.run-script("onefite")).
+sub onefite-launcher(IO::Path $file --> Bool) {
+    return False unless $file.f;
+    my $head = try { my $fh = $file.open(:bin); LEAVE $fh.close; $fh.read(1024).decode('latin-1') } // '';
+    so $head ~~ / [ rakudo | perl6 ] / && $head ~~ / 'run-script(' \s* <["']> 'onefite' <["']> /
 }
 
-# What --relink would do for one name: ('link', why) or ('keep', why).
-sub link-plan(IO::Path $dst, Str $src, Bool :$ours --> List) {
-    my $dst-shown = ~$dst;
-    if !$dst.l && !$dst.e {
-        return 'link', "linked $dst-shown -> $src";
-    }
+# What --relink does with one name: link / ok / keep, and what to say.
+sub link-plan(IO::Path $dst, Str $src --> List) {
+    return 'link', "linked $dst -> $src" if !$dst.l && !$dst.e;
     if $dst.l {
         my $now = (try nqp::readlink(~$dst)) // '';
-        return 'ok', "$dst-shown -> $src" if $now eq $src;
-        return 'link', "relinked $dst-shown -> $src (was -> $now)" if $ours || leads-to-raku($dst);
-        return 'keep', "keeping $dst-shown -> $now (not this engine's)";
+        return 'ok', "$dst -> $src" if $now eq $src;
+        my $target = $now.IO.is-absolute ?? $now.IO !! $dst.parent.add($now);
+        return 'keep', "keeping $dst -> $now (a dead link: nothing shows it is this engine's - remove it to have it linked)"
+            unless $target.e;
+        return 'link', "relinked $dst -> $src (was -> $now, a OneFit-Engine Raku launcher)"
+            if onefite-launcher($target.resolve);
+        return 'keep', "keeping $dst -> $now (not this engine's)";
     }
-    'keep', "WARNING: $dst-shown exists and is not a link - leaving it alone (wanted -> $src)"
+    'keep', "WARNING: $dst exists and is not a link - leaving it alone (wanted -> $src)"
 }
 
-our sub doctor-relink(Str :$alias = '' --> Int) is export {
+our sub doctor-relink(--> Int) is export {
     if ofe-layout() eq 'package' {
-        fail-install("--relink: a package's commands are the package's (/usr/bin/onefite-rakupp, /usr/bin/onefite-raku++) - nothing to link")
-            if $alias;
         note "===> a package's commands are the package's (/usr/bin/onefite-rakupp, onefite-raku++): nothing to link";
         return 0;
     }
@@ -194,28 +192,19 @@ our sub doctor-relink(Str :$alias = '' --> Int) is export {
     fail-install("--relink: no installed onefite launcher found (INSTALL installs it with zef)") unless $launcher && $launcher.IO.e;
     my $to-user = $launcher.starts-with("$*HOME/") && !%*ENV<ONEFITE_LINK_DIR>;
     my $dir = $to-user ?? tools-bin-dir().IO !! (%*ENV<ONEFITE_LINK_DIR> // '/usr/local/bin').IO;
-
     my @names = $to-user ?? ('onefite',) !! ('onefite-raku', 'onefite');
-    my %ours = 'onefite-raku' => True;
-    for $alias.split(/\s+ | ',' | ';'/).grep(*.chars) -> $a {
-        next if $a eq any(@names);
-        fail-install("--relink: '$a' is not a command name") unless $a ~~ /^ <[\w.+]> <[\w.+-]>* $/;
-        @names.push: $a;
-    }
-    my @todo;
     for @names -> $name {
-        my ($what, $msg) = link-plan($dir.add($name), $launcher, ours => %ours{$name} // $to-user);
-        note "===> $msg" unless $what eq 'link';
-        @todo.push: ($name, $msg) if $what eq 'link';
+        my $dst = $dir.add($name);
+        my ($what, $msg) = link-plan($dst, $launcher);
+        if $what ne 'link' { note "===> $msg"; next }
+        # the paths as arguments, never inside a shell command; sudo only
+        # when this folder is not writable
+        my @ln = 'ln', '-sfn', '--', $launcher, ~$dst;
+        my $p = $dir.w ?? run(|@ln, :out, :err) !! run('sudo', |@ln, :out, :err);
+        my $err = $p.err.slurp(:close); $p.out.slurp(:close);
+        fail-install("--relink: could not link $dst" ~ ($dir.w ?? '' !! ' (with sudo)') ~ ($err ?? ":\n$err" !! ''))
+            if $p.exitcode;
+        note "===> $msg";
     }
-    return 0 unless @todo;
-    my @script = @todo.map(-> ($name, $msg) {
-        my $dst = $dir.add($name).Str;
-        "rm -f '$dst' && ln -s '$launcher' '$dst' && echo '===> $msg' >&2"
-    });
-    my $sh = @script.join(' && ');
-    my $direct = $dir.w || $*USER eq 'root' || (try { +$*USER } // -1) == 0;
-    my $p = $direct ?? run('sh', '-c', $sh) !! run('sudo', 'sh', '-c', $sh);
-    fail-install("--relink: could not link in $dir" ~ ($direct ?? '' !! ' (sudo)')) if $p.exitcode;
     0
 }
