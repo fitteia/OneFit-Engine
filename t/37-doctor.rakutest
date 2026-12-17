@@ -1,0 +1,144 @@
+use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
+
+# INSTALL puts the install path here; otherwise use this checkout.
+our constant OFE-PATH = do { my $p = "%OFE-PATH%"; $p.starts-with("%") ?? $?FILE.IO.absolute.IO.parent.parent.Str !! $p };
+use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
+
+# onefite doctor (read-only): OFE-Go's checks, order and OK/MISSING lines,
+# then OFE-Raku's own. Run on fake engine trees, with stand-in programs on a
+# PATH that holds only them, so the result does not depend on this machine.
+
+plan 27;
+
+my $tmp = "/tmp/OneFit-Engine-test-doctor-$*PID".IO;
+$tmp.mkdir;
+END { run 'rm', '-rf', ~$tmp if $tmp.d }
+
+my $bin = $tmp.add('stand-ins');
+$bin.mkdir;
+sub stand-in(Str $name, Str $body = 'exit 0') {
+    my $f = $bin.add($name);
+    $f.spurt: "#!/bin/sh\n$body\n";
+    $f.chmod(0o755);
+}
+stand-in($_) for <gcc gfortran make ar gs perl epstopdf ffmpeg pdftoppm pdfinfo h5dump zip git>;
+stand-in('plot-go', 'echo "plot-go 1.2.0: OneFit-Engine-plot"');
+
+my $fonts = $tmp.add('fonts');
+$fonts.mkdir;
+$fonts.add('NimbusSans-Regular.otf').spurt: '';
+
+# A complete engine tree, in the source layout (siblings beside the root).
+sub engine-tree(IO::Path $top, Bool :$package = False) {
+    my $root = $top.add('OneFit-Engine');
+    $root.add($_).mkdir for <etc/OFE/default lib include bin>;
+    $root.add('etc/OFE/default/makefile').spurt: '';
+    $root.add('etc/engine.mk').spurt: "# Generated\nLIBNUMBER := 9.9.9\n";
+    $root.add('etc/engine.json').spurt: '{ "core" : { "commit" : "aaaa1111", "repo" : "x" }, "libnumber" : "9.9.9" }';
+    $root.add("lib/$_-9.9.9.a").spurt: '' for <libonefit libonefit-modelos libonefit-util>;
+    $root.add("lib/$_").spurt: '' for <libuserlib.a libminuit.a>;
+    $root.add('include/onefit.h').spurt: '';
+    $root.add('META6.json').spurt: '{ "version" : "7.7.7" }';
+    if $package {
+        $root.add('etc/package-layout').spurt: '';
+        $root.add('etc/aliases.json').spurt: '{}';
+        $root.add('bin/pdf2mp4').spurt: '';
+        $root.add('share/engine-sources').mkdir;
+        $root.add('share/engine-sources/sources.json').spurt: '{ "onefite-c-code" : { "commit" : "aaaa1111" } }';
+    }
+    else {
+        $top.add($_).mkdir for <etc bin>;
+        $top.add('etc/aliases.json').spurt: '{}';
+        $top.add('bin/pdf2mp4').spurt: '';
+    }
+    $root
+}
+
+my $home = $tmp.add('home');
+$home.mkdir;
+sub doctor(IO::Path $root, :%env) {
+    my %e = PATH => ~$bin, HOME => ~$home, OFE_URW_FONTS => ~$fonts;
+    %e{.key} = .value for %env;
+    my $p = run |onefite-cmd(OFE-PATH), 'doctor', "--ofe-path=$root", :out, :err, env => %e;
+    my $out = $p.out.slurp(:close);
+    my $err = $p.err.slurp(:close);
+    $p.exitcode, $out.lines.List, $err
+}
+sub line(@lines, Str $name) { @lines.first({ .substr(9).starts-with("$name ") }) // '' }
+
+# ---- a complete source-layout tree --------------------------------------
+my $src = engine-tree($tmp.add('src'));
+my ($code, $lines, $err) = doctor($src);
+is $code, 0, 'a complete tree: doctor exits 0' or diag "{$lines.join("\n")}\n$err";
+ok $lines[0].contains("engine root $src (source layout)"), '... the first line names the engine root and layout' or diag $lines[0];
+ok $lines[0].contains('7.7.7'), '... and the version of that tree' or diag $lines[0];
+is $lines[*-1], 'onefite-raku: all required dependencies present', '... the verdict';
+my @order = 'C compiler', 'Fortran compiler', 'make', 'archiver', 'per-fit makefile',
+     'libonefit', 'libonefit-modelos', 'libonefit-util', 'libuserlib.a', 'libminuit.a',
+     'engine headers', 'pdf2mp4 helper', 'Plotter (plot-go or Grace)', 'Ghostscript', 'Perl',
+     'URW base-35 fonts', 'epstopdf', 'FFmpeg', 'PDF rasterizer', 'PDF inspector', 'HDF5 dump', 'zip';
+ok (^@order).map({ $lines[$_ + 1].substr(9).starts-with(@order[$_] ~ ' ') }).all.so,
+    '... OFE-Go\'s checks, in OFE-Go\'s order' or diag $lines[1..22].join("\n");
+like line($lines, 'libonefit'), / ^ 'OK' \s+ 'libonefit' \s+ "$src/lib/libonefit-9.9.9.a" $ /, '... the library of the recorded LIBNUMBER';
+like line($lines, 'Plotter (plot-go or Grace)'), / '(plot-go 1.2.0)' $ /, '... plot-go with its version';
+like line($lines, 'Ghostscript'), / '(optional: Grace plots (OFE_PLOTTER=grace))' $ /,
+    '... Ghostscript only for Grace when plot-go writes the PDFs';
+is line($lines, 'pdf2mp4 helper'), sprintf('%-8s %-20s %s', 'OK', 'pdf2mp4 helper', "$src/../bin/pdf2mp4"), '... pdf2mp4 beside the root';
+like line($lines, 'built-in aliases'), / ^ 'OK' .* "$src/../etc/aliases.json" /, '... the aliases beside the root';
+like line($lines, 'engine build'), / ^ 'OK' .* 'built from aaaa1111' .* 'not checked' /,
+    '... engine build: recorded, sources without git not compared';
+if %*ENV<ONEFITE_TEST_BIN> {
+    nok $lines.first(*.contains('JSON::Fast')), '... the compiled program checks no Raku modules';
+}
+else {
+    like line($lines, 'JSON::Fast'), / ^ 'OK' /, '... under Rakudo: the Raku modules';
+}
+
+# ---- OFE_PATH is never read ----------------------------------------------
+my $other = engine-tree($tmp.add('other'));
+my ($c2, $l2, $e2) = doctor($src, env => %(OFE_PATH => ~$other));
+is-deeply $l2, $lines, 'OFE_PATH set to another tree: the same report';
+
+# ---- missing pieces --------------------------------------------------------
+$src.add('lib/libminuit.a').unlink;
+my ($c3, $l3, $e3) = doctor($src);
+is $c3, 1, 'libminuit.a missing: doctor exits 1';
+like line($l3, 'libminuit.a'), / ^ 'MISSING' /, '... reported MISSING';
+like $e3, / 'onefite-raku: doctor found 1 missing required dependency' /, '... and counted';
+$src.add('lib/libminuit.a').spurt: '';
+
+$bin.add('ffmpeg').unlink;
+my ($c4, $l4, $e4) = doctor($src);
+is $c4, 0, 'ffmpeg missing: still exits 0';
+like line($l4, 'FFmpeg'), / ^ 'MISSING' .* 'not found on PATH (tried: ffmpeg) (optional: --mp4)' $ /, '... MISSING, optional for --mp4';
+stand-in('ffmpeg');
+
+run 'ln', '-s', 'libonefit-1.0.0.a', ~$src.add('lib/libonefit-4.0.4.a');
+my ($c5, $l5, $e5) = doctor($src);
+my $legacy = $l5.first(*.contains('libonefit-4.0.4.a')) // '';
+ok $c5 == 0 && $legacy ~~ / ^ 'MISSING' .* '-> libonefit-1.0.0.a (not libonefit-9.9.9.a)' .* 'optional' /,
+    'a legacy link to another library: reported, never fatal' or diag $l5.join("\n");
+
+# ---- a wrong engine path ---------------------------------------------------
+my $empty = $tmp.add('empty');
+$empty.mkdir;
+my ($c6, $l6, $e6) = doctor($empty);
+is $c6, 1, 'an empty folder as engine root: exits 1';
+ok line($l6, 'per-fit makefile').starts-with('MISSING') && line($l6, 'engine headers').starts-with('MISSING'),
+    '... makefile and headers MISSING' or diag $l6.join("\n");
+
+# ---- the package layout ----------------------------------------------------
+my $pkg = engine-tree($tmp.add('pkg'), :package);
+my ($c7, $l7, $e7) = doctor($pkg);
+is $c7, 0, 'a complete package tree: exits 0' or diag "{$l7.join("\n")}\n$e7";
+ok $l7[0].starts-with('onefite-rakupp 7.7.7') && $l7[0].contains("engine root $pkg (package layout)"),
+    '... named onefite-rakupp, package layout' or diag $l7[0];
+ok line($l7, 'pdf2mp4 helper').ends-with("$pkg/bin/pdf2mp4") && line($l7, 'built-in aliases').contains("$pkg/etc/aliases.json"),
+    '... pdf2mp4 and aliases inside the root';
+like line($l7, 'log folder'), / "$home/.local/share/onefite-rakupp/log" /, '... the log folder in the user\'s home';
+like line($l7, 'engine build'), / ^ 'OK' .* 'built from aaaa1111, as ' .* 'sources.json' /, '... engine build: as the pinned sources';
+$pkg.add('share/engine-sources/sources.json').spurt: '{ "onefite-c-code" : { "commit" : "bbbb2222" } }';
+my ($c8, $l8, $e8) = doctor($pkg);
+ok $c8 == 0 && line($l8, 'engine build') ~~ / ^ 'MISSING' .* 'but ' .* 'bbbb2222' .* 'doctor --install' /,
+    '... sources moved on: MISSING, rebuild with doctor --install, not fatal' or diag line($l8, 'engine build');

@@ -35,6 +35,7 @@ onefite archive [--fit=ENTRY] [EXTRA-OPTION ...]
 onefite ar      [--fit=ENTRY] [EXTRA-OPTION ...]
 onefite log     [--fit=ENTRY] [EXTRA-OPTION ...]
 onefite path [PATH-OPTION ...]
+onefite doctor
 
 onefite service start [OPTIONS]
 onefite service stop
@@ -240,6 +241,22 @@ onefite archive --fit=last
 onefite ar -f last-1 --rchi2
 onefite log -f 2 --ro=1
 =end code
+
+=head2 doctor
+
+=begin code :lang<bash>
+onefite doctor [--ofe-path=DIR]
+=end code
+
+Check that everything a fit needs is there, without changing anything: the
+same checks and C<OK>/C<MISSING> lines as OFE-Go's C<onefite doctor>
+(compilers, the engine's makefile, libraries and headers, C<pdf2mp4>, the
+plotter, Perl, fonts, and the tools of optional features), then OFE-Raku's
+own: whether the engine was built from the C sources this install has, the
+Raku modules (under Rakudo), the built-in aliases, and the log and archive
+folders. The first line names the program, version, executable, Raku
+runtime and engine root. Optional items say what needs them and never fail;
+a missing required item makes C<doctor> exit 1.
 
 =head2 path
 
@@ -855,6 +872,7 @@ use OneFit::Engine::Import;
 use OneFit::Engine::Archive;
 use OneFit::Batch;
 use OneFit::Path;
+use OneFit::Doctor;
 use OneFit::InverseLaplace;
 use Pod::To::Text;
 use Pod::To::Man;
@@ -1155,6 +1173,17 @@ multi MAIN ('path',
 		 say aliases-dir() if $aliases;
 		 say archive-dir() if $archive;
       }
+}
+
+#|(onefite doctor: check what fits need, without changing anything)
+multi MAIN ('doctor') {
+	my $meta = "{ ofe-path() }/META6.json".IO;
+	my $version = ($meta.f ?? (try from-json($meta.slurp)<version>) !! Nil) // '?';
+	my $package = ofe-layout() eq 'package';
+	exit doctor-report(
+		program => ($package ?? 'onefite-rakupp' !! 'onefite-raku'),
+		executable => ($package ?? $*EXECUTABLE.absolute.Str !! $*PROGRAM-NAME.IO.absolute.Str),
+		:$version) ?? 1 !! 0;
 }
 
 #|(onefite upgrade)

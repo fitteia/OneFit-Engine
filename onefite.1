@@ -2,7 +2,7 @@
 .\"
 .pc
 .TH ONEFITE 1 "2026-12-17" "OneFit-Engine 1.2.2" "OneFit-Engine Manual"
-.\" source: 995b970f98bcc6e9
+.\" source: ec8d231e89ce70b0
 
 
 
@@ -36,6 +36,7 @@ onefite archive [\-\-fit=ENTRY] [EXTRA\-OPTION \&.\&.\&.]
 onefite ar      [\-\-fit=ENTRY] [EXTRA\-OPTION \&.\&.\&.]
 onefite log     [\-\-fit=ENTRY] [EXTRA\-OPTION \&.\&.\&.]
 onefite path [PATH\-OPTION \&.\&.\&.]
+onefite doctor
 
 onefite service start [OPTIONS]
 onefite service stop
@@ -189,6 +190,16 @@ onefite log \-f 2 \-\-ro=1
 
 .EE
 .RE
+.SS doctor
+
+.RS 4m
+.EX
+onefite doctor [\-\-ofe\-path=DIR]
+
+.EE
+.RE
+.P
+Check that everything a fit needs is there, without changing anything: the same checks and OK/MISSING lines as OFE\-Go's onefite doctor (compilers, the engine's makefile, libraries and headers, pdf2mp4, the plotter, Perl, fonts, and the tools of optional features), then OFE\-Raku's own: whether the engine was built from the C sources this install has, the Raku modules (under Rakudo), the built\-in aliases, and the log and archive folders\&. The first line names the program, version, executable, Raku runtime and engine root\&. Optional items say what needs them and never fail; a missing required item makes doctor exit 1\&.
 .SS path
 
 .RS 4m
@@ -1254,6 +1265,19 @@ path to archive
 
 .PP
 path to log
+
+.SS sub MAIN
+
+.RS 4m
+.EX
+sub MAIN (
+	"doctor", 
+)
+
+.EE
+.RE
+.PP
+onefite doctor: check what fits need, without changing anything
 
 .SS sub MAIN
 
