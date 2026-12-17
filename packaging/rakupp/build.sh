@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Build an unpublished ARM64 prototype on Debian 13.
+# Build the OFE-Raku Debian package on Debian 13, ARM64 or amd64 (the build
+# machine's architecture). A preview by default; with OFE_RAKUPP_RELEASE=TAG
+# a release: the Debian version is the tag (a pre-release 1.3.0-pre1 becomes
+# 1.3.0~pre1, so it sorts before 1.3.0), and the packaged sources must be
+# the tag's.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,24 +30,50 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 target=/opt/onefite-rakupp
+arch=$(dpkg --print-architecture)
 rakupp_version=5.12.0
-rakupp_deb="rakupp-$rakupp_version-linux-aarch64.deb"
-rakupp_sha=d4b4f8f35222488247717805f8d4c95d9366af6f51d8e38cdd1c016145f0b895
 plot_version=1.2.0
-plot_zip="plot-go-$plot_version-linux-arm64.zip"
-plot_sha=18bd45c818f012e7ef85d57b7646b60d5d1332f6be4496029fbbed07f2909bd6
+case "$arch" in
+    arm64)
+        rakupp_deb="rakupp-$rakupp_version-linux-aarch64.deb"
+        rakupp_sha=d4b4f8f35222488247717805f8d4c95d9366af6f51d8e38cdd1c016145f0b895
+        plot_zip="plot-go-$plot_version-linux-arm64.zip"
+        plot_sha=18bd45c818f012e7ef85d57b7646b60d5d1332f6be4496029fbbed07f2909bd6 ;;
+    amd64)
+        rakupp_deb="rakupp-$rakupp_version-linux-x86_64.deb"
+        rakupp_sha=f02c275b19e2de60d9d02b1c9549b15fd6b6a4515d75c58f6c9ef1d3a8d3f6cc
+        plot_zip="plot-go-$plot_version-linux-amd64.zip"
+        plot_sha=cca8d71bf166bff4c601e97e3023d069ec5d5ae3c0dea6fe502b33d901652184 ;;
+    *) echo "Build on Debian 13 ARM64 or amd64 (this is $arch)" >&2; exit 1 ;;
+esac
 revision=$("${source_git[@]}" rev-parse --short=12 HEAD)
 commit_time=$("${source_git[@]}" show -s --format=%ct "$revision")
 ofe_version=$(jq -er .version "$source_tree/META6.json")
-version="0.0.0+git.$commit_time.$revision"
-artifact="$output/onefite-rakupp_${version}_arm64.deb"
+release=${OFE_RAKUPP_RELEASE:-}
+if [[ -n "$release" ]]; then
+    # a release: the tag is this version, and what goes into the package is
+    # the tag's (only packaging/ may differ, e.g. a later packaging fix)
+    [[ "$release" = "$ofe_version" ]] || {
+        printf 'Release %s but META6.json says %s\n' "$release" "$ofe_version" >&2; exit 1; }
+    "${source_git[@]}" rev-parse -q --verify "refs/tags/$release^{commit}" >/dev/null || {
+        printf 'No tag %s\n' "$release" >&2; exit 1; }
+    "${source_git[@]}" diff --quiet "refs/tags/$release" HEAD -- . ':(exclude)packaging' ':(exclude).github' || {
+        printf 'The sources differ from tag %s outside packaging/:\n' "$release" >&2
+        "${source_git[@]}" diff --stat "refs/tags/$release" HEAD -- . ':(exclude)packaging' ':(exclude).github' >&2
+        exit 1; }
+    version=${release//-/\~}
+    build_kind="release $release"
+else
+    version="0.0.0+git.$commit_time.$revision"
+    build_kind="development build"
+fi
+artifact="$output/onefite-rakupp_${version}_${arch}.deb"
 mode=${OFE_RAKUPP_MODE:-bundle}
 case "$mode" in
     bundle|exe) ;;
     *) printf 'Unsupported Rakupp build mode: %s\n' "$mode" >&2; exit 1 ;;
 esac
 
-[[ $(dpkg --print-architecture) = arm64 ]] || { echo 'Build on Debian 13 ARM64' >&2; exit 1; }
 (
     . /etc/os-release
     [[ "$ID" = debian && "$VERSION_CODENAME" = trixie ]]
@@ -182,7 +212,7 @@ printf '%s\n' /etc/default/onefite-rakupp > "$stage/DEBIAN/conffiles"
 (
     cd "$scratch"
     mkdir debian
-    printf 'Source: onefite-rakupp\n\nPackage: onefite-rakupp\nArchitecture: arm64\n' > debian/control
+    printf 'Source: onefite-rakupp\n\nPackage: onefite-rakupp\nArchitecture: %s\n' "$arch" > debian/control
     dpkg-shlibdeps -O -e"$root/bin/onefite-rakupp"
 ) > "$scratch/shlibs"
 linked=$(sed -n 's/^shlibs:Depends=//p' "$scratch/shlibs")
@@ -192,13 +222,13 @@ Package: onefite-rakupp
 Version: $version
 Section: science
 Priority: optional
-Architecture: arm64
+Architecture: $arch
 Maintainer: Pedro Sebastiao <pedro.jose.sebastiao@tecnico.ulisboa.pt>
 Depends: $linked, gcc, gfortran, make, binutils, git, perl, libperl-dev, libssl-dev, fonts-urw-base35, zip, unzip, init-system-helpers, procps
 Suggests: grace, ghostscript, hdf5-tools, poppler-utils, ffmpeg
-Description: OneFit-Engine ${ofe_version} CLI bundled with Rakupp (development build)
+Description: OneFit-Engine ${ofe_version} CLI bundled with Rakupp ($build_kind)
  Nonlinear fitting CLI with the native engine sources pinned for offline setup.
- Prototype package from OFE-Raku commit $revision.
+ Built from OFE-Raku commit $revision ($build_kind).
 CONTROL
 
 dpkg-deb --root-owner-group --build "$stage" "$artifact"
