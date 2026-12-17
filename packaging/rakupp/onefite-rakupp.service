@@ -7,6 +7,8 @@ Type=simple
 DynamicUser=yes
 StateDirectory=onefite-rakupp
 StateDirectoryMode=0700
+# Web fits compile and run onefit-user inside this state directory.
+ExecPaths=/var/lib/private/onefite-rakupp /var/lib/onefite-rakupp
 WorkingDirectory=/var/lib/onefite-rakupp
 Environment=HOME=/var/lib/onefite-rakupp
 Environment=PORT=8142
