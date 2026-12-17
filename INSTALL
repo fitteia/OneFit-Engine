@@ -4,6 +4,7 @@ use v6.d;
 # shared with onefite doctor --install: the engine checkouts and engine.pl
 use lib $?FILE.IO.parent.add('lib').Str;
 use OneFit::EngineBuild;
+use nqp;
 
 my %*SUB-MAIN-OPTS =  :named-anywhere, :allow-no, :bundling ;
 
@@ -95,31 +96,36 @@ multi MAIN (
 	my $writes-unit = $systemd-daemon && $to-site && !$to-user && !$docker && !$macos;
 	my %unit = unit-settings();
 	my @service-notes;
-	if (%unit<ip>:exists) && !$change-service {
-		my $given = ($ip.defined && $ip ne %unit<ip>) || ($port.defined && $port != (%unit<port> // 8142));
+	# An address is inherited (from the unit) or chosen (--ip here). An
+	# inherited public one keeps or gets --allow-public, as it was the
+	# setting already; a chosen public one needs --allow-public given here
+	# (Codex review, 17 Dec: a port-only change kept the address but was
+	# refused; a chosen public --ip took the unit's --allow-public).
+	my $keep = (%unit<ip>:exists) && !$change-service;
+	my $given = ($ip.defined && $ip ne (%unit<ip> // '')) || ($port.defined && $port != (%unit<port> // 8142));
+	my $inherited = (%unit<ip>:exists) && ($keep || !$ip.defined);
+	if $inherited {
 		$ip = %unit<ip>;
-		$port = %unit<port> // 8142;
 		my $public = !loopback-ip($ip);
+		$port = $keep ?? (%unit<port> // 8142) !! ($port // %unit<port> // 8142);
 		if $public && !%unit<allow-public> {
-			@service-notes.push: "NOTICE: kept the web service's address $ip (public) and port $port from your onefite.service. "
+			@service-notes.push: "NOTICE: kept the web service's address $ip (public) from your onefite.service, port $port. "
 			  ~ "Since 1.3.0 a public address needs --allow-public, so it was added. "
 			  ~ "For this machine only: onefite-raku upgrade -d --ip=127.0.0.1";
 		}
 		else {
-			@service-notes.push: "NOTE: kept the web service's address {$ip}{ ' (public, --allow-public)' if $public } and port $port from your onefite.service";
+			@service-notes.push: "NOTE: kept the web service's address {$ip}{ ' (public, --allow-public)' if $public } from your onefite.service, port $port";
 		}
-		@service-notes.push: "NOTE: the --ip/--port given here were not used: an existing onefite.service keeps its settings unless --change-service is given" if $given;
+		@service-notes.push: "NOTE: the --ip/--port given here were not used: an existing onefite.service keeps its settings unless --change-service is given" if $keep && $given;
 		$allow-public = True if $public;
 	}
 	else {
 		without $ip {
-			$ip = %unit<ip> // '127.0.0.1';
+			$ip = '127.0.0.1';
 			@service-notes.push: "NOTE: the web service listens on 127.0.0.1 (this machine only) - the default since 1.3.0. "
-			  ~ "For other machines: --ip=ADDRESS --allow-public (anyone who reaches it can run fits)" unless %unit<ip>:exists;
+			  ~ "For other machines: --ip=ADDRESS --allow-public (anyone who reaches it can run fits)";
 		}
 		$port //= %unit<port> // 8142;
-		# the unit's --allow-public stays with its address
-		$allow-public = True if %unit<allow-public> && (%unit<ip> // '') eq $ip;
 	}
 	@service-notes = () unless $writes-unit;
 	note "===> $_" for @service-notes;
@@ -137,8 +143,8 @@ multi MAIN (
 	# (keep-public-marker in bin/onefite)
 	with ($writes-unit ?? Nil !! old-public-service()) -> %old {   # a unit keeps its own (above)
 		"$*CWD/../log".IO.mkdir;
-		"$*CWD/../log/web-service-keep-public.json".IO.spurt: '{"port": ' ~ %old<port> ~ ', "time": ' ~ time ~ "}\n";
-		@service-notes.push: "NOTICE: your web service from before 1.3.0 listens on public address {%old<ip>} port {%old<port>}. "
+		"$*CWD/../log/web-service-keep-public.json".IO.spurt: '{"ip": "' ~ %old<ip> ~ '", "port": ' ~ %old<asked> ~ ', "time": ' ~ time ~ "}\n";
+		@service-notes.push: "NOTICE: your web service from before 1.3.0 listens on public address {%old<ip>} port {%old<asked>}. "
 		  ~ "It is restarted as it was, now with the --allow-public 1.3.0 requires. "
 		  ~ "For this machine only: onefite-raku service start --ip=127.0.0.1";
 	}
@@ -658,6 +664,10 @@ sub zef-uninstall-onefit() {
 	}
 }
 
+sub onefit-module-names(--> List) {
+	((try Rakudo::Internals::JSON.from-json("$*CWD/META6.json".IO.slurp)<provides>) // {}).keys.List
+}
+
 sub prune-stale-onefit-entries() {
 	for <site home> -> $name {
 		my $repo = CompUnit::RepositoryRegistry.repository-for-name($name) // next;
@@ -673,9 +683,11 @@ sub prune-stale-onefit-entries() {
 			  && $j.comb(/ '"' <( <[0..9A..F]> ** 40 )> '"' /).first({
 				!$prefix.add('sources').add($_).e && !$prefix.add('resources').add($_).e }).defined
 		}).map(*.basename) !! ();
-		# ... and index entries of OneFit-Engine (auth github:fitteia) whose
-		# dist file is gone or broken
-		my @short = $prefix.add('short').dir.grep(*.d).map(*.dir.Slip).grep({
+		# ... and index entries of OneFit-Engine's own modules (the index
+		# folder of a module is the SHA-1 of its name; the modules are this
+		# checkout's META6.json provides) whose dist file is gone or broken
+		my @short = onefit-module-names().map({ $prefix.add('short').add(nqp::sha1($_)) }).grep(*.d)
+			.map(*.dir.Slip).grep({
 			.f && ((try .lines[1]) // '') eq 'github:fitteia'
 			  && (!$prefix.add('dist').add(.basename).e || .basename (elem) @broken)
 		});
@@ -858,18 +870,33 @@ sub unit-settings(--> Hash) {
 	%u
 }
 
-# This user's running web service when it is public without --allow-public
-# (only a version before 1.3.0 starts one): its ip and port, else Nil.
-sub old-public-service() {
-	my $p = run 'ps', '-u', ~$*USER, '-o', 'args=', :out, :err;
+# This user's web services started by a version before records existed
+# (1.2.x): `rakudo .../onefite start-web-engine ...` in ~/public_html, where
+# that version's service start runs it - not a systemd unit's process, nor
+# the package's (onefite-rakupp), nor another program. Each: pid, ip,
+# asked port, allow-public.
+sub legacy-web-services(--> List) {
+	my $p = run 'ps', '-u', ~$*USER, '-o', 'pid=,args=', :out, :err;
 	my $ = $p.err.slurp(:close);
-	for $p.out.slurp(:close).lines.grep(*.contains('start-web-engine')) -> $l {
-		next if $l.contains('--allow-public');
-		my $ip = $l ~~ / '--ip=' (\S+) / ?? ~$0 !! '0.0.0.0';
-		next if loopback-ip($ip);
-		return %( :$ip, port => ($l ~~ / ['--port=' | '-p='] (\d+) / ?? +$0 !! 8142) );
-	}
-	Nil
+	my $html = (try "$*HOME/public_html".IO.resolve.Str) // '';
+	$p.out.slurp(:close).lines.map(*.words).grep({
+		.elems >= 4 && .[1].IO.basename.starts-with('rakudo' | 'raku' | 'perl6')
+		  && .[2].IO.basename eq 'onefite' | 'onefite-raku' && .[3] eq 'start-web-engine'
+		  && ((try "/proc/{.[0]}/cwd".IO.resolve.Str) // '') eq $html
+		  && !((try "/proc/{.[0]}/cgroup".IO.slurp) // '').contains('.service')
+	}).map({
+		my $l = .join(' ');
+		%( pid => +.[0], old => True,
+		   ip => ($l ~~ / '--ip=' (\S+) / ?? ~$0 !! '0.0.0.0'),
+		   asked => ($l ~~ / ['--port=' | '-p='] (\d+) / ?? +$0 !! 8142),
+		   |($l.contains('--allow-public') ?? (allow-public => True) !! ()) )
+	}).List
+}
+
+# A 1.2.x service listening public without --allow-public (1.3.0 refuses
+# that): ip and port, else Nil.
+sub old-public-service() {
+	legacy-web-services().first({ !.<allow-public> && !loopback-ip(.<ip>) }) // Nil
 }
 
 sub loopback-ip(Str $ip --> Bool) {
