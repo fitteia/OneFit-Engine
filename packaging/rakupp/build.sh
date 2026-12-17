@@ -5,6 +5,21 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 source_tree=$(cd "$here/../.." && pwd)
 output=${1:?usage: build.sh OUTPUT_DIRECTORY}
+source_git=(git -c "safe.directory=$source_tree" -C "$source_tree")
+dirty=$("${source_git[@]}" --no-optional-locks status --porcelain)
+if [[ -n "$dirty" ]]; then
+    printf 'Build from a clean OFE-Raku checkout. Uncommitted files:\n%s\n' "$dirty" >&2
+    exit 1
+fi
+
+source_c_tag=$(sed -n "s/^our constant C-CODE-VERSION = '\([^']*\)';$/\1/p" "$source_tree/INSTALL")
+bundle_c_ref=$(awk '$1 == "onefite-c-code" { print $3 }' "$here/sources.lock")
+if [[ -z "$source_c_tag" || "$bundle_c_ref" != "refs/tags/$source_c_tag" ]]; then
+    printf 'C source pin mismatch: INSTALL uses %s, sources.lock uses %s.\n' \
+        "$source_c_tag" "$bundle_c_ref" >&2
+    exit 1
+fi
+
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
 scratch=$(mktemp -d)
@@ -17,8 +32,8 @@ rakupp_sha=d4b4f8f35222488247717805f8d4c95d9366af6f51d8e38cdd1c016145f0b895
 plot_version=1.2.0
 plot_zip="plot-go-$plot_version-linux-arm64.zip"
 plot_sha=18bd45c818f012e7ef85d57b7646b60d5d1332f6be4496029fbbed07f2909bd6
-revision=$(git -c safe.directory="$source_tree" -C "$source_tree" rev-parse --short=12 HEAD)
-commit_time=$(git -c safe.directory="$source_tree" -C "$source_tree" show -s --format=%ct HEAD)
+revision=$("${source_git[@]}" rev-parse --short=12 HEAD)
+commit_time=$("${source_git[@]}" show -s --format=%ct "$revision")
 ofe_version=$(jq -er .version "$source_tree/META6.json")
 version="0.0.0+git.$commit_time.$revision"
 artifact="$output/onefite-rakupp_${version}_arm64.deb"
@@ -106,10 +121,9 @@ export RAKUPP_INSTALL_REA_INDEX="$scratch/empty-index.json"
 store="$scratch/store"
 "$rakupp" install --no-test --to="$store" "${dist_paths[@]}"
 
-# Stage only the CLI sources. Never stamp the working clone.
+# Stage committed CLI sources without local engine files or precomp caches.
 mkdir -p "$scratch/src/bin"
-cp "$source_tree/bin/onefite" "$scratch/src/bin/"
-cp -a "$source_tree/lib" "$scratch/src/"
+"${source_git[@]}" archive "$revision" bin/onefite lib | tar -xf - -C "$scratch/src"
 path_file="$scratch/src/bin/onefite"
 TARGET_ROOT="$target" perl -0777 -pi -e '
     my $count = s/(constant OFE-PATH[ \t]*=[^\n]*?)%OFE-PATH%/${1}$ENV{TARGET_ROOT}/g;
@@ -158,6 +172,7 @@ install -m 644 "$source_tree/onefite.1" "$stage/usr/share/man/man1/onefite-rakup
 install -m 755 "$here/launcher" "$stage/usr/bin/onefite-rakupp"
 ln -s onefite-rakupp "$stage/usr/bin/onefite-raku++"
 install -m 755 "$here/postinst" "$stage/DEBIAN/postinst"
+install -m 755 "$here/postrm" "$stage/DEBIAN/postrm"
 
 # Derive the linked system dependencies from the actual executable.
 (
@@ -174,7 +189,7 @@ Version: $version
 Section: science
 Priority: optional
 Architecture: arm64
-Maintainer: OFE packaging team
+Maintainer: Pedro Sebastiao <pedro.jose.sebastiao@tecnico.ulisboa.pt>
 Depends: $linked, gcc, gfortran, make, binutils, git, perl, libperl-dev, libssl-dev, fonts-urw-base35, zip, unzip
 Suggests: grace, ghostscript, hdf5-tools, poppler-utils, ffmpeg
 Description: OneFit-Engine ${ofe_version} CLI bundled with Rakupp (development build)

@@ -2,13 +2,18 @@
 
 This folder builds the ARM64 preview from the OFE-Raku checkout using a
 Debian 13 container. The preview version uses the commit timestamp followed
-by its short hash so successive builds sort chronologically under Debian.
+by its short hash. A rebased or cherry-picked commit can sort out of order
+relative to the commits it replaces. Installing a preview over a real
+release is a Debian downgrade.
 Its install script uses the bundled fitting sources to configure the engine offline.
 The [preview workflow template](workflow-preview.yml)
 uploads the tested package, checksums and build information as an
 unpublished artifact for review.
 Copy the template to `.github/workflows/rakupp-package-preview.yml` to
 enable the build with a workflow-scoped GitHub credential.
+
+Build from a clean checkout. The build checks that the C engine tag in
+`sources.lock` matches `INSTALL`.
 
 ```sh
 docker build --tag ofe-rakupp-builder packaging/rakupp
@@ -48,8 +53,13 @@ release being pinned. An upstream fix may land before a release includes it.
 The package carries the engine source commits in `sources.lock`, using the
 same manifest as OFE-Go's offline installer. The MINUIT pin records the
 revision used for the OFE-Raku 1.2.2 comparison on .116. The preview workflow
-checks installation, version, protocol, runtime path, a real fit, reinstall
-and removal. The preview defaults to the interpreter bundle. Set
+checks installation, version, protocol, runtime path, a real fit, reinstall,
+removal and purge. Plain removal keeps the private engine tree for a
+reinstall. Purge removes that tree, including its extension checkouts.
+Extension repositories stored elsewhere and each user's
+`~/.local/share/onefite-rakupp` stay in place.
+
+The preview defaults to the interpreter bundle. Set
 `OFE_RAKUPP_MODE=exe` in the build container
 to compare native code generation after the source changes land. The build
 records the native routine count and ELF version requirements for review.

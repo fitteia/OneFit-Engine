@@ -46,4 +46,11 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     dpkg -r onefite-rakupp
     test ! -e /usr/bin/onefite-rakupp
     test ! -L /usr/bin/onefite-raku++
+    test -f "$root/etc/engine.json"
+    state="$HOME/.local/share/onefite-rakupp"
+    mkdir -p "$state"
+    touch "$state/purge-test"
+    dpkg --purge onefite-rakupp
+    test ! -e "$root"
+    test -f "$state/purge-test"
 fi
