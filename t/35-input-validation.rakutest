@@ -105,7 +105,10 @@ is header-declared-names(q:to/H/).join(' '),
     spurt "$root/elsewhere.h", "extern double elsewhere_var;\n";
     spurt "$root/etc/extensions.mk", "EXTERNAL_MODEL_INCLUDES := -I$root/include/ext/x -include $root/elsewhere.h\n";
     my $names = header-names(~$root);
-    ok $names{all <version_number Ma NT XCONST elsewhere_var>}, 'include tree and extensions.mk headers are read';
+    # each name tested on its own: Rakudo 2026.09 no longer autothreads a
+    # junction subscript on a Set ($set{all <a b>} is False)
+    my @missing = <version_number Ma NT XCONST elsewhere_var>.grep({ $_ ∉ $names });
+    ok !@missing, 'include tree and extensions.mk headers are read' or diag "missing: @missing[]";
     nok $names<tauc>, 'prototype parameter names are not declarations';
     run 'rm', '-rf', ~$root;
 }
