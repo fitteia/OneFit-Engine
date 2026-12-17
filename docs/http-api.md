@@ -9,7 +9,12 @@ multipart HTTP interface. It is not currently declared a stable public API.
 > from its work directory via the `download` field. Use only in a trusted,
 > isolated deployment. See [security](security.md).
 
-Examples use `http://127.0.0.1:8142`.
+Examples use `http://127.0.0.1:8142`. The service listens on `127.0.0.1`
+unless started with another `--ip` and `--allow-public`. A request whose
+`Host` header is not an IP address, `localhost` (or `*.localhost`),
+`host.docker.internal`, this machine's name (or `NAME.local`) or one of
+`--allowed-hosts` gets HTTP 403. See
+[service settings](service.md).
 
 ## `GET /`
 
