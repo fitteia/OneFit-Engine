@@ -350,6 +350,7 @@ HTML
 	 post -> 'convert' {
             request-body -> (:$file, *%rest) {
 		CATCH { when X::OFE::BadRequest { bad-request 'text/plain', .message } }
+		my $time = now;  # this request's start (the outer $time is the service's)
 		my $filename = upload-name($file.filename);
 		my $file-content = $file.body-blob;
 		my $request-folder = create-web-request-directory;

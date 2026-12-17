@@ -889,7 +889,12 @@ C<onefite help MODEL>, L<https://github.com/fitteia/OneFit-Engine>
 =end pod
 
 my $time = BEGIN { now }
-END { note "===> Total execution time (s): " , now - INIT now }
+my $start = INIT { now }
+# A compiled program ran BEGIN and INIT when it was built: both times would be
+# the program's age (minutes, days), not this run's. It compiles nothing at
+# start, so both start now.
+$time = $start = now if compiled-program();
+END { note "===> Total execution time (s): " , now - $start }
 
 note "===> Compile time: ", now - $time;
 
