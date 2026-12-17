@@ -65,6 +65,12 @@ its preferred port from `/etc/default/onefite-rakupp` (`PORT=8142` by
 default). Edit that file and run `sudo systemctl restart onefite-rakupp`
 to change the port. If the preferred port is taken, the service moves to
 a free port, skips OFE-GUI's port 8143 and reports the port in its journal.
+The same file sets the address (`IP=127.0.0.1`). The service refuses a
+non-loopback address unless `ALLOW_PUBLIC=--allow-public` is also set, and
+then logs a WARNING: anyone who reaches it can run fits, so open it only on
+a trusted, firewalled network. `ALLOWED_HOSTS` lists extra host names
+browsers may use (IP addresses, localhost and the machine's own name
+always work).
 It runs under a dynamic systemd account and keeps its
 web jobs and logs in `/var/lib/onefite-rakupp`. Package removal and purge
 preserve that service data. Installation respects the local Debian

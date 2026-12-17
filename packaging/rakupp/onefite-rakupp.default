@@ -1,2 +1,21 @@
-# Preferred loopback port for onefite-rakupp.service.
+# Settings for onefite-rakupp.service (systemctl restart onefite-rakupp
+# after a change).
+
+# Preferred port. When it is taken the service moves up to the next free
+# one (never 8143, OFE-GUI's) and logs a WARNING.
 PORT=8142
+
+# The address it listens on. The default is loopback-only. For a trusted,
+# firewalled network set for example IP=0.0.0.0 and ALLOW_PUBLIC below:
+# anyone who reaches the service can run fits, which compile and run
+# model code, and it has no authentication.
+IP=127.0.0.1
+# Leave empty for loopback-only operation.
+ALLOW_PUBLIC=
+# ALLOW_PUBLIC=--allow-public
+
+# Extra host names browsers may use to reach the service (comma-
+# separated), e.g. a reverse proxy's name. IP addresses, localhost and
+# this machine's own name always work; other names are refused, against
+# DNS rebinding.
+ALLOWED_HOSTS=

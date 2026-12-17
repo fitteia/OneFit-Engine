@@ -8,7 +8,7 @@ use JSON::Fast;
 # taken one moves up one at a time, never onto OFE-GUI's 8143, with an
 # explicit warning. Ports are held here with listening sockets.
 
-plan 23;
+plan 43;
 
 my $ip = '127.0.0.1';
 # a free block of ports to work in, away from 8142/8143
@@ -98,4 +98,26 @@ is port-setting(), '--port=N', 'a source install run by hand: --port=N';
        2: 0100007F:1FD0 0100007F:C350 01 00000000:00000000 00:00000000 00000000 61234        0 3 1
       T
     is-deeply listening-ports(61234, tables => [~$t]), ('127.0.0.1:8144',), 'listening ports: only that user\'s listeners';
+}
+
+# Who may reach the service (Pedro, 17 Dec: as OFE-GUI): loopback unless
+# --allow-public, and only this machine's names in the Host header.
+ok is-loopback($_), "loopback: $_" for <127.0.0.1 localhost ::1>;
+nok is-loopback($_), "not loopback: $_" for <0.0.0.0 * 192.168.64.113>;
+throws-like { check-bind('0.0.0.0', False) }, Exception, message => / 'refusing to listen on 0.0.0.0' .* '--allow-public' /,
+    'a public address without --allow-public: refused, naming the flag';
+like check-bind('0.0.0.0', True), / 'WARNING: listening publicly on 0.0.0.0' /, '... with it: a WARNING';
+nok check-bind('127.0.0.1', False).defined, 'loopback: no warning';
+{
+    my %a = allowed-hosts('proxy.lab');
+    ok host-allowed($_, %a), "host allowed: $_" for '127.0.0.1:8142', 'localhost:8142', '[::1]:8142', 'proxy.lab', 'x.localhost',
+        "{$*KERNEL.hostname}:8142";
+    nok host-allowed($_, %a), "host refused: '$_'" for 'evil.example', 'evil.example:8142', '';
+}
+{
+    my $u = $work.add('onefite.service');
+    $u.spurt: "[Service]\nExecStart=/usr/local/bin/onefite service start --ip=* --port=8142\n";
+    like unit-bind-problem(~$u), / '--ip=*' .* 'no --allow-public' /, 'an old unit with --ip=* is pointed out';
+    $u.spurt: "[Service]\nExecStart=/usr/local/bin/onefite service start --ip=* --port=8142 --allow-public\n";
+    nok unit-bind-problem(~$u).defined, '... not once it has --allow-public';
 }

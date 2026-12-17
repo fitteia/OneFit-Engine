@@ -39,7 +39,8 @@ multi MAIN (
 	Bool :$docker is copy = False, #= Flag for a Docker Install ( --/test --/post-test --/web-server --/system-daemon --/dpkg )
  	Bool :$dpkg is copy = True, #= to install required debian packages
    	Bool :i(:$install) = True, #= to install OneFit-Engine as a raku modules available to all users
-   	Str  :$ip is copy = '*', #= accept access from IP
+   	Str  :$ip is copy = '127.0.0.1', #= the web service's IP (loopback unless --allow-public)
+   	Bool :$allow-public = False, #= let the web service listen on a non-loopback IP (anyone who reaches it can run fits)
    	Bool :g(:$enable-gs) is copy = True, #= enable ghostscript in ImageMagick policy.xml (with --grace, which installs them)
    	Bool :$git = True, #= By default it runs git to pull the package for remote repository
    	Str  :m(:merge-with(:merge-from(:$merge-site)))='', #= if merge string then merge site branch (it it exits) into current branch
@@ -193,6 +194,11 @@ multi MAIN (
 	# them off by default (an explicit --test overrides that)
 	$test //= True;
 
+	# the service refuses a non-loopback IP without --allow-public: say so
+	# before building anything
+	die "--ip=$ip is not loopback: add --allow-public (anyone who reaches the web service can run fits) or use --ip=127.0.0.1\n"
+	    if $systemd-daemon && !$allow-public && !loopback-ip($ip);
+
 
    	uninstall() if $Uninstall;
 
@@ -221,7 +227,7 @@ multi MAIN (
 		install-aliases( bindir => $bindir );
    	}	
 
-   	systemd-daemon($ip,$port) if $systemd-daemon and $to-site;
+   	systemd-daemon($ip,$port,$allow-public) if $systemd-daemon and $to-site;
    	
 	add-show-ip-in-issue() if $to-site and !$DOCKER;
    	
@@ -725,7 +731,14 @@ sub install-aliases (:$bindir) {
 }
 
 
-sub systemd-daemon($ip,$port) {
+# as OneFit::WebState's is-loopback (INSTALL runs before the modules exist)
+sub loopback-ip(Str $ip --> Bool) {
+    my $h = $ip.lc.subst(/^ '[' | ']' $/, '', :g);
+    so $h eq 'localhost' || $h eq '::1' || $h ~~ /^ '127.' \d+ '.' \d+ '.' \d+ $/
+}
+
+sub systemd-daemon($ip,$port,$allow-public) {
+    my $loopback = loopback-ip($ip);
     "/tmp/onefite.service".IO.spurt: "[Unit]
 Description=OneFite Engine Server
 Wants=network-online.target
@@ -734,7 +747,7 @@ Documentation=https://github.com/fitteia/OneFit-Engine
 
 [Service]
 Type=forking
-ExecStart=/usr/local/bin/onefite service start --ip=$ip --port=$port
+ExecStart=/usr/local/bin/onefite service start --ip=$ip --port=$port{ ' --allow-public' if $allow-public }
 ExecStop=/usr/local/bin/onefite service stop
 Restart=always
 WorkingDirectory=/home/%*ENV<USER>/public_html
@@ -748,7 +761,7 @@ WantedBy=multi-user.target
 		#	    shell "sudo cp /tmp/onefite.service /etc/systemd/system/";
 	    shell "sudo systemctl daemon-reload";
 	    shell "sudo systemctl enable onefite.service";
-	    say "onefite service daemon created for IPv4 $ip and port $port:
+	    say "onefite service daemon created for IPv4 $ip and port $port{ $loopback ?? ' (this machine only; for other machines: --ip=ADDRESS --allow-public)' !! ', reachable from other machines (--allow-public)' }:
 
     1) sudo service onefite start
     2) sudo onefite upgrade -d (for future upgrades)

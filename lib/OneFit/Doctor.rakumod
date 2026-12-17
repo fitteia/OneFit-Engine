@@ -294,6 +294,7 @@ sub web-service-check() {
                 !! "port %sys<asked> or the next free one (journalctl -u {SERVICE-UNIT} says which)");
     }
     my $detail = @parts ?? @parts.join('; ') !! "not running (default port {DEFAULT-PORT})";
+    with unit-bind-problem() { $detail ~= " - WARNING: $_" if ofe-layout() eq 'source' }
     Check.new(name => 'web service', :$detail, ok => True, optional => 'onefite service start')
 }
 

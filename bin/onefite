@@ -321,15 +321,21 @@ cat $(onefite path --log)/onefite
 
 =begin code :lang<bash>
 onefite service start [--ip=ADDRESS] [-p|--port=PORT] [-d|--systemd-daemon]
+                      [--allow-public] [--allowed-hosts=NAME[,NAME...]]
                       [--rd|--ram|--ramdisk|--RAMDisk|--use-ramdisk]
 onefite service stop
 onefite service log
 onefite service PID
 =end code
 
-Start or manage the OFE HTTP service. The default bind address is C<0.0.0.0>
-and the default port is C<8142>. Bind to C<127.0.0.1> when the service should
-only be reachable from the local machine (see SECURITY below).
+Start or manage the OFE HTTP service. It listens on C<127.0.0.1> (this
+machine only) and port C<8142> by default. Any other address - C<0.0.0.0>,
+C<*>, the machine's network address - is refused unless C<--allow-public> is
+given, and then the service logs a WARNING: anyone who reaches it can run
+fits (see SECURITY below). C<--allowed-hosts> adds host names browsers may use
+to reach it; IP addresses, C<localhost> and the machine's own name always
+work, and a request naming any other host is refused (403), against DNS
+rebinding. Both work as in OFE-GUI (C<-allow-public>, C<-allowed-hosts>).
 
 When the port asked for is in use (another install's service, say), the
 service moves up one port at a time to the first free one, never onto
@@ -356,14 +362,15 @@ terminal or service manager to stop it.
 =head2 start-web-engine and stop-web-engine
 
 =begin code :lang<bash>
-onefite start-web-engine [--ip[=ADDRESS]] [-p|--port[=PORT]]
+onefite start-web-engine [--ip=ADDRESS] [-p|--port=PORT]
+                         [--allow-public] [--allowed-hosts=NAME[,NAME...]]
 onefite stop-web-engine
 (OBSOLETE) onefite start-engine [--np|--no-plot] [-q|--quiet] [--wf|--work-folder=DIR]
 =end code
 
 Run the HTTP engine directly, in the foreground - what C<service start>/
-C<stop> ultimately drive. If C<--ip> is omitted it is auto-detected from the
-machine's first IPv4 address (falling back to C<127.0.0.1>). See "HTTP API"
+C<stop> ultimately drive. C<--ip> defaults to C<127.0.0.1>; another address
+needs C<--allow-public>, as for C<service start>. See "HTTP API"
 below for the routes it serves. C<stop-web-engine> stops this install's
 service (the process C<service PID> names), never another install's.
 
@@ -456,7 +463,7 @@ runs.
 =begin code :lang<bash>
 onefite upgrade|update [-u|--to-user] [-c|--compile] [-d|--systemd-daemon]
                 [--cernlib] [--shell] [--shell-port=PORT]
-                [--ip=ADDRESS] [-p|--port=PORT] [--test]
+                [--ip=ADDRESS] [--allow-public] [-p|--port=PORT] [--test]
                 [-m|--merge-site=BRANCH] [--minuit=COUNT]
                 [--wsl|--macos|--docker] [--apt|--apt-get|--dpkg] [--git]
                 [--extension=SPEC[,SPEC...]] [--/default-extensions]
@@ -790,9 +797,13 @@ return 0 when every fit succeeded, 1 when any failed and 130 when stopped.
 =SECURITY
 
 C<start-web-engine> accepts uploaded model and data files and compiles and
-executes the resulting generated C code. Bind it to C<127.0.0.1> unless
-remote access is deliberately required and protected by appropriate firewall
-and access controls.
+executes the resulting generated C code, without authentication. It
+therefore listens on C<127.0.0.1> unless C<--allow-public> is given; use that
+only when remote access is deliberately required and protected by a firewall
+and access controls. Requests naming an unknown host are refused (see
+C<--allowed-hosts>). A source install's F<onefite.service> written before
+1.3.0 with a non-loopback C<--ip> needs C<--allow-public> added to its
+C<ExecStart>: C<onefite doctor> points it out.
 
 C<upgrade>, C<uninstall>, and systemd service management invoke C<git>,
 installation scripts, and other external commands, and in some modes
@@ -1288,7 +1299,8 @@ multi MAIN ('upgrade',
       Bool :$cernlib = False, #= install cern lib instead of just minuit.a from src
 	  Bool :$docker = False, #= subset of options for a MacOS colima/docker install
 	  Bool :$git = True, #= By default it runs git to pull the package for remote repository
-      Str  :$ip = '0.0.0.0', #= set IP
+      Str  :$ip = '127.0.0.1', #= the service's IP (loopback unless --allow-public)
+      Bool :$allow-public = False, #= let the service listen on a non-loopback IP
       Str  :m(:merge-from(:merge-with(:$merge-site))) = '', #= merge remote onefite main/dev branches with local branch
 	  Bool :$macos = False, #= subset of options for a MacOS native install with brew 
       Int  :$minuit is copy, #= onefite web service port
@@ -1326,7 +1338,7 @@ multi MAIN ('upgrade',
   my $p = shell("sudo systemctl list-units | awk \'/^onefite/ \{print \$1\}\'",:out,:err); 
   shell "sudo service onefite stop" if all($systemd-daemon, !$to-user, !$p.exitcode, $p.out.slurp.Bool);
       
-  shell "cd { ofe-path() } && ./INSTALL  { ($git) ?? '' !! '--no-git'  } { ($to-user) ?? '--to-user' !! '' } { '-/c' unless $compile } { '-d' if $systemd-daemon } { $test ?? '--test' !! '--/test' } --ip=$ip --port=$port { ($merge-site.Bool) ?? '-m=' ~ $merge-site !! '' } { '--cernlib' if $cernlib } { '--shell --shell-port=' ~ $shell-port if $shell } { '--wsl' if $wsl } { '--macos' if $macos } { '--docker' if $docker } { '--no-dpkg' unless $dpkg} --minuit=$minuit { "--extension='$extension'" if $extension.chars } { '--/default-extensions' unless $default-extensions } { '--enable-extensions=' ~ $enable-extensions if $enable-extensions } --extensions-ref='$extensions-ref' { "--extensions-transport='$extensions-transport'" if $extensions-transport.chars } ";
+  shell "cd { ofe-path() } && ./INSTALL  { ($git) ?? '' !! '--no-git'  } { ($to-user) ?? '--to-user' !! '' } { '-/c' unless $compile } { '-d' if $systemd-daemon } { $test ?? '--test' !! '--/test' } --ip=$ip { '--allow-public' if $allow-public } --port=$port { ($merge-site.Bool) ?? '-m=' ~ $merge-site !! '' } { '--cernlib' if $cernlib } { '--shell --shell-port=' ~ $shell-port if $shell } { '--wsl' if $wsl } { '--macos' if $macos } { '--docker' if $docker } { '--no-dpkg' unless $dpkg} --minuit=$minuit { "--extension='$extension'" if $extension.chars } { '--/default-extensions' unless $default-extensions } { '--enable-extensions=' ~ $enable-extensions if $enable-extensions } --extensions-ref='$extensions-ref' { "--extensions-transport='$extensions-transport'" if $extensions-transport.chars } ";
 
   MAIN('service','start',:systemd-daemon(all($systemd-daemon,!$to-user)),ip => $ip, port => $port)
 }
@@ -1348,8 +1360,10 @@ multi MAIN ('uninstall'){
 #|(onefite web service start)
 multi MAIN ('service','start',	
       Bool :d(:$systemd-daemon) = False, #= start systemd-daemon
-      Str  :$ip = '0.0.0.0', #= accept access from IP
+      Str  :$ip = '127.0.0.1', #= listen on IP (loopback unless --allow-public)
       Int  :p(:$port) = 8142, #= onefite werbservice port
+      Bool :$allow-public = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
+      Str  :$allowed-hosts = '', #= comma-separated extra host names browsers may use
 	  Bool :rd(:ram(:ramdisk(:RAMDisk(:$use-ramdisk)))) = False, #= run service on a RAMDisk
       ) {
 	  if $use-ramdisk {
@@ -1366,11 +1380,19 @@ multi MAIN ('service','start',
 	    run('sudo', 'systemctl', 'enable', $unit).exitcode == 0 or exit 1;
 	    exit run('sudo', 'systemctl', 'restart', $unit).exitcode;
 	  }
-   	  else {           
+   	  else {
+	  	# refused before the running service is stopped, as start-web-engine would
+	  	try check-bind($ip, $allow-public);
+	  	with $! { note "===> {.message.chomp}"; exit 2 }
+	  	die "--ip: an address or host name only\n" unless $ip ~~ /^ <[A..Za..z0..9.:*\[\]-]>+ $/;
+	  	die "--allowed-hosts: host names only (letters, digits, '.', '-', ',')\n"
+	  	    unless $allowed-hosts ~~ /^ <[A..Za..z0..9.,-]>* $/;
  	    say "stoping onefite service...";
 	    with own-web-pid() { run 'kill', '-9', ~$_ }
 	  	say "starting onefite service on $*HOME/public_html and go in the backgound";
-	  	shell "mkdir -p $*HOME/public_html && cd $*HOME/public_html; nohup { self-shell() } start-web-engine --ip=$ip --port=$port &";
+	  	my $flags = ($allow-public ?? ' --allow-public' !! '')
+	  	    ~ ($allowed-hosts ?? " --allowed-hosts=$allowed-hosts" !! '');
+	  	shell "mkdir -p $*HOME/public_html && cd $*HOME/public_html; nohup { self-shell() } start-web-engine --ip=$ip --port=$port$flags &";
 	  }
       exit
 }
@@ -1495,29 +1517,28 @@ sub move-aside(IO::Path:D $path) {
 
 #|(onefite web engine)
 multi MAIN ('start-web-engine',
-#		:$ip = from-json(shell("ip -4 -br -j add",:out).out.slurp(:close)).tail<addr_info>.head<local>,
-		:$ip is copy, #= run onefite web service in ip 
-		#	    Str :$ip is copy, #= accept connections from IP
+		Str :$ip = '127.0.0.1', #= listen on IP (loopback unless --allow-public)
 		:p(:$port) = 8142, #= onefite web service port
+		Bool :$allow-public = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
+		Str :$allowed-hosts = '', #= comma-separated extra host names browsers may use (IP addresses, localhost and this machine's name always work)
 	   ){
-	do {
-		my $ip-proc = shell("ip -4 -br -j add",:out);
-		$ip = !$ip-proc.exitcode ?? from-json($ip-proc.out.slurp(:close)).tail<addr_info>.head<local> !! "127.0.0.1"; 
-	} unless $ip.so;
+	# loopback unless --allow-public, loudly when public (as OFE-GUI)
+	my $public = do { CATCH { default { note "===> {.message.chomp}"; exit 2 } }; check-bind($ip, $allow-public) };
 	my $log-file=service-log();
 	# the package's log folder is in the user's home: made on first start
 	log-dir().IO.mkdir unless log-dir().IO.d;
 	# Cro is loaded here, for the web service only (OneFit::Web)
 	# a taken port: the next free one (never OFE-GUI's 8143), said loudly
 	my ($use-port, $warning) = choose-port($ip, $port, how => port-setting());
-	with $warning {
-		note "===> $_";
+	for $public, $warning -> $w {
+		next without $w;
+		note "===> $w";
 		$*ERR.flush;  # seen at once, also when not a terminal (a service log)
-		spurt $log-file, "{ DateTime.now }: $_\n", :append;
+		spurt $log-file, "{ DateTime.now }: $w\n", :append;
 	}
 	write-web-state(:$ip, port => $use-port, asked => $port);
 	require OneFit::Web <&serve>;
-	serve(:$ip, port => $use-port, :$log-file, :$time, main => &MAIN,
+	serve(:$ip, port => $use-port, :$log-file, :$time, :$allowed-hosts, main => &MAIN,
 		:&create-web-request-directory, :&inside-folder, :&keep-input-in-root,
 		:&print-cols, :&self-command, :&upload-name);
 }

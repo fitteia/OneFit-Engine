@@ -1,0 +1,44 @@
+use Test;
+use lib $?FILE.IO.parent.add('lib').Str; use OneFiteTest; # onefite-cmd(): ONEFITE_TEST_BIN or bin/onefite
+use lib $?FILE.IO.parent.parent.add('lib').Str;
+use OneFit::WebState;
+
+# Who may reach the web service (Pedro, 17 Dec: as OFE-GUI), checked on a
+# real service: a public address needs --allow-public, and a request naming
+# a host that is not this machine's is refused (403).
+
+plan 7;
+
+my $ip = '127.0.0.1';
+my $port = (21000, 21050 ... 60000).first(-> $p { port-free($ip, $p) && port-free($ip, $p + 1) });
+
+my $r = run |onefite-cmd(), 'start-web-engine', '--ip=0.0.0.0', "--port=$port", :out, :err;
+my $err = $r.err.slurp(:close); $r.out.slurp(:close);
+is $r.exitcode, 2, 'a public address without --allow-public: refused';
+like $err, / 'refusing to listen on 0.0.0.0' .* '--allow-public' /, '... naming the flag';
+
+my $tmp = "/tmp/OneFit-Engine-test-web-access-$*PID".IO;
+$tmp.mkdir;
+my %env = %*ENV, HOME => ~$tmp;   # its log and record in the test folder
+my $svc = Proc::Async.new(|onefite-cmd(), 'start-web-engine', "--ip=$ip", "--port=$port", '--allowed-hosts=proxy.lab');
+$svc.stdout.tap(-> $ {}); $svc.stderr.tap(-> $ {});
+my $done = $svc.start(:ENV(%env));
+END { $svc.kill(SIGKILL) if $svc.defined && $done.defined && !$done; run 'rm', '-rf', '--', ~$tmp if $tmp.defined && $tmp.d }
+my $up = False;
+for ^240 { if !port-free($ip, $port) { $up = True; last }; sleep 0.5 }
+ok $up, "the service listens on $ip:$port";
+
+sub get(Str $host) {
+    my $c = IO::Socket::INET.new(:host($ip), :$port);
+    $c.print: "GET /list/models HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n";
+    my $reply = '';
+    while $c.recv -> $b { $reply ~= $b }
+    $c.close;
+    $reply
+}
+like get("localhost:$port"), /^ 'HTTP/1.1 200' /, 'Host localhost: served';
+like get('proxy.lab'), /^ 'HTTP/1.1 200' /, 'Host from --allowed-hosts: served';
+my $evil = get("evil.example:$port");
+like $evil, /^ 'HTTP/1.1 403' /, 'an unknown host name: refused (403)';
+like $evil, / '--allowed-hosts=evil.example' /, '... saying how to allow it';
+$svc.kill(SIGKILL);

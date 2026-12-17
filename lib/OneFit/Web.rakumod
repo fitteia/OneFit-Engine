@@ -21,11 +21,39 @@ use OneFit::InverseLaplace;
 use X::OFE::BadRequest;
 use Cro::HTTP::Router;
 use Cro::HTTP::Server;
+use Cro::HTTP::Middleware;
+use Cro::HTTP::Response;
+use OneFit::WebState;
+
+# Refuses (403) a request whose Host is not a name of this machine (against
+# DNS rebinding; OneFit::WebState's host-allowed, as OFE-GUI's -allowed-hosts).
+class HostGuard does Cro::HTTP::Middleware::Conditional {
+    has %.allowed;
+    has $.log-fh;
+    method process(Supply $requests --> Supply) {
+        supply whenever $requests -> $request {
+            my $host = $request.header('Host') // '';
+            if host-allowed($host, %!allowed) {
+                emit $request;
+            }
+            else {
+                my $name = $host.subst(/ ':' \d+ $/, '');
+                $!log-fh.say("{ DateTime.now }: refused unknown host name '$host'");
+                $!log-fh.flush;
+                my $response = Cro::HTTP::Response.new(:$request, :403status);
+                $response.append-header('Content-Type', 'text/plain');
+                $response.set-body: "refused: unknown host name $host (start the web service with --allowed-hosts=$name if this is your own name for this machine)\n";
+                emit $response;
+            }
+        }
+    }
+}
 use Cro::HTTP::Log::File;
 use JSON::Fast;
 
 our sub serve(
     :$ip!, :$port!, :$log-file!,
+    Str :$allowed-hosts = '',       # extra host names (--allowed-hosts)
     :$time!,                        # when onefite started (the convert route's log line)
     :&main!,                        # bin/onefite's MAIN: help, list, man
     :&create-web-request-directory!, :&inside-folder!, :&keep-input-in-root!,
@@ -382,6 +410,7 @@ HTML
     my Cro::Service $service = Cro::HTTP::Server.new:
 			       host => $ip,
 			       port => $port,
+			       before => [HostGuard.new(allowed => allowed-hosts($allowed-hosts), :$log-fh)],
 			       :$application;
     
     $service.start;
