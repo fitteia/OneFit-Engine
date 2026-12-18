@@ -14,6 +14,21 @@ unit module OneFit::EngineBuild;
 our constant MINUIT-URL is export = 'https://github.com/fitteia/OneFit-Engine-minuit.git';
 our constant C-CODE-URL is export = 'https://github.com/fitteia/OneFit-Engine-C.git';
 
+# The git options with which a checkout whose origin is the SSH address of
+# the public repository URL (git@github.com:OWNER/REPO.git,
+# ssh://git@github.com/OWNER/REPO.git) downloads from URL: no key or known
+# host is needed, as under sudo, where root has neither. Only for that one
+# command - the saved origin stays, so its owner still pushes over SSH. None
+# for any other origin (a fork, another host). EFFECTIVE is what git would
+# contact, SAVED what .git/config says (a url.*.insteadOf may differ them).
+sub public-url-options (Str $effective, Str $saved, Str $url --> List) is export {
+	my $path = $url.subst(/^ 'https://github.com/' /, '').subst(/ '.git' $/, '');
+	return () if $path eq $url || !$saved;
+	my $ssh = $effective ~~ m:i/^ [ 'ssh://' [ <-[@/]>+ '@' ]? 'github.com' [ ':' \d+ ]? '/' | [ <-[@/]>+ '@' ]? 'github.com:' '/'? ] $<path>=(.+?) '.git'? '/'? $/;
+	return () unless $ssh && $<path>.lc eq $path.lc;
+	('-c', "url.$url.insteadOf=$saved")
+}
+
 # Clones URL into DIR, or brings an existing checkout up to date: an origin
 # still using a repository's old name (onefite-c-code, minuit - renamed to
 # the OneFit-Engine- prefix in 2026-10; onefite-c-code now leads to the
@@ -36,8 +51,11 @@ sub update-checkout (Str $dir, Str $url, :@reset, Str :$tag = '') is export {
 		say "$dir: origin $origin -> $url (repository renamed)";
 	}
 	git('checkout', '--', |@reset) if @reset;
+	my @public = public-url-options(git(<remote get-url origin>).out.slurp(:close).trim,
+		git(<config --get remote.origin.url>).out.slurp(:close).trim, $url);
+	say "$dir: downloading from $url (its SSH origin is kept)" if @public;
 	if $tag {
-		my $fetch = git(<fetch --tags -q origin>);
+		my $fetch = git(|@public, |<fetch --tags -q origin>);
 		my $fetch-err = $fetch.err.slurp(:close);
 		die "$dir: could not fetch tag $tag from origin:\n$fetch-err" if $fetch.exitcode;
 		my $dirty = git(<status --porcelain --untracked-files=no>).out.slurp(:close).trim;
@@ -55,7 +73,9 @@ sub update-checkout (Str $dir, Str $url, :@reset, Str :$tag = '') is export {
 		say "$dir: using pinned $tag ($target-sha)";
 		return;
 	}
-	git(<fetch -q origin>);
+	my $fetch = git(|@public, |<fetch -q origin>);
+	my $fetch-err = $fetch.err.slurp(:close);
+	die "$dir: could not download from origin:\n$fetch-err" if $fetch.exitcode;
 	my $upstream = git(<rev-parse --abbrev-ref @{u}>).out.slurp(:close).trim;
 	if $upstream and git('merge-base', 'HEAD', $upstream).exitcode == 1 {
 		die "$dir: the repository's history was replaced, but the checkout has local changes - commit them elsewhere or discard them, then run INSTALL again\n"
@@ -65,7 +85,7 @@ sub update-checkout (Str $dir, Str $url, :@reset, Str :$tag = '') is export {
 		say "$dir: history replaced - now at $upstream";
 		return;
 	}
-	my $pull = git(<pull -q>);
+	my $pull = git(|@public, |<pull -q>);
 	$pull.out.slurp(:close);
 	my $err = $pull.err.slurp(:close);
 	die "$dir: git pull failed:\n$err" ~ "fix the checkout (git -C $dir status), then run INSTALL again\n" if $pull.exitcode;

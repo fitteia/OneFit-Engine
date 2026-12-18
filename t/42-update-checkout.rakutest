@@ -1,0 +1,114 @@
+use Test;
+use lib $?FILE.IO.parent.parent.add('lib').Str;
+use OneFit::EngineBuild;
+
+# update-checkout, which INSTALL, onefite upgrade and doctor --install use:
+# a checkout whose origin is the SSH address of the public repository must
+# update with no SSH key (as under sudo: root has none). Real git, no
+# network: SSH always fails here, and a git in front of the real one leads
+# the public address to a local repository.
+
+constant URL = 'https://github.com/fitteia/OneFit-Engine.git';
+constant SSH = 'git@github.com:fitteia/OneFit-Engine.git';
+
+plan 30;
+
+# ---- which origins are the public repository over SSH
+for SSH, 'git@github.com:fitteia/OneFit-Engine', 'ssh://git@github.com/fitteia/OneFit-Engine.git',
+    'ssh://git@github.com:22/fitteia/OneFit-Engine.git', 'github.com:fitteia/OneFit-Engine.git' -> $o {
+    is-deeply public-url-options($o, $o, URL), ('-c', "url.{URL}.insteadOf=$o"), "$o downloads from the public address";
+}
+for URL, 'git@github.com:someone/OneFit-Engine.git', 'git@github.com:fitteia/OneFit-Engine-private.git',
+    'git@example.org:fitteia/OneFit-Engine.git', 'git@notgithub.com:fitteia/OneFit-Engine.git', '/srv/OneFit-Engine.git', '' -> $o {
+    is-deeply public-url-options($o, $o, URL), (), "'$o' is left alone";
+}
+is-deeply public-url-options(SSH, URL, URL), ('-c', "url.{URL}.insteadOf={URL}"),
+    'a saved https origin that git config turns into SSH is turned back';
+
+# ---- real updates
+my $tmp = $*TMPDIR.add("OneFit-Engine-test-update-checkout-$*PID");
+$tmp.mkdir;
+END { run 'rm', '-rf', ~$tmp if $tmp && $tmp.d }
+
+my $real-git = run('sh', '-c', 'command -v git', :out).out.slurp(:close).trim;
+my $src = $tmp.add('src');
+my $shim = $tmp.add('shim');
+$shim.mkdir;
+$shim.add("git").spurt: "#!/usr/bin/env perl\nmy (\$u, \$l) = ("
+    ~ "'{URL}', '$src');\n"
+    ~ Q[unshift @ARGV, '-c', "url.$l.insteadOf=$u" unless grep { s{\Q$u\E}{$l}g } @ARGV; exec ]
+    ~ "'$real-git', \@ARGV;\n";
+$shim.add('git').chmod(0o755);
+%*ENV<PATH> = "$shim:%*ENV<PATH>";
+%*ENV<GIT_SSH_COMMAND> = 'echo "Host key verification failed." >&2; false';
+%*ENV<GIT_CONFIG_GLOBAL> = '/dev/null';
+
+sub git($d, *@a) {
+    my $p = run $real-git, '-C', ~$d, '-c', 'user.name=t', '-c', 'user.email=t@t', |@a, :out, :err;
+    my $o = $p.out.slurp(:close).trim; $p.err.slurp(:close);
+    $o
+}
+sub commit($text) { $src.add('file').spurt($text); git($src, 'add', '.'); git($src, 'commit', '-q', '-m', $text); git($src, 'rev-parse', 'HEAD') }
+sub checkout($name, $origin) {
+    my $d = $tmp.add($name);
+    run $real-git, 'clone', '-q', ~$src, ~$d;
+    git($d, 'remote', 'set-url', 'origin', $origin);
+    $d
+}
+# update-checkout says what it does on stdout: kept out of the test's TAP
+sub update(|c) { my $*OUT = class { method print(*@) { True }; method say(*@) { True }; method flush { } }; update-checkout(|c) }
+
+run $real-git, 'init', '-q', '-b', 'main', ~$src;
+commit('one'); git($src, 'tag', 'v1');
+my $ssh = checkout('ssh', SSH);
+my $tagged = checkout('tagged', SSH);
+my $https = checkout('https', URL);
+my $fork = checkout('fork', 'git@github.com:someone/OneFit-Engine.git');
+my $gone = checkout('gone', $tmp.add('not-there').Str);
+my $two = commit('two'); git($src, 'tag', 'v2');
+
+lives-ok { update(~$ssh, URL) }, 'an SSH origin updates with no SSH key';
+is git($ssh, 'rev-parse', 'HEAD'), $two, '... to the new commit';
+is git($ssh, 'config', '--get', 'remote.origin.url'), SSH, '... and keeps its SSH origin';
+is git($ssh, 'rev-parse', 'origin/main'), $two, '... with origin/main up to date';
+nok git($ssh, 'config', '--local', '--get-regexp', 'insteadof'), '... and nothing added to its settings';
+
+lives-ok { update(~$tagged, URL, :tag<v2>) }, 'a pinned tag too (the C code)';
+is git($tagged, 'rev-parse', 'HEAD'), $two, '... at the tag';
+
+lives-ok { update(~$https, URL) }, 'an https origin updates as before';
+is git($https, 'rev-parse', 'HEAD'), $two, '... to the new commit';
+
+# ---- a failed download stops, with git's own words
+throws-like { update(~$fork, URL) }, Exception, 'a fork over SSH is not redirected: without a key it stops',
+    message => / 'could not download' .* 'Host key verification failed' /;
+is git($fork, 'config', '--get', 'remote.origin.url'), 'git@github.com:someone/OneFit-Engine.git', '... its origin kept';
+throws-like { update(~$gone, URL) }, Exception, 'an unreachable origin says why',
+    message => / 'could not download' .* 'not-there' /;
+
+# ---- a replaced history, over SSH
+git($src, 'checkout', '-q', '--orphan', 'fresh'); my $new = commit('fresh');
+git($src, 'branch', '-D', 'main'); git($src, 'branch', '-m', 'main');
+lives-ok { update(~$ssh, URL) }, 'a replaced history over SSH';
+is git($ssh, 'rev-parse', 'HEAD'), $new, '... moves to the new one';
+is git($ssh, 'symbolic-ref', '--short', 'HEAD'), 'main', '... on its branch';
+
+# ---- a long process list: INSTALL and onefite upgrade look for a web service
+# from before 1.3.0 in ps's output, and hung for ever when it outgrew a pipe
+# (1.3.0 and 1.3.1: every upgrade on a Mac with many programs open)
+$shim.add("ps").spurt: Q[#!/usr/bin/env perl
+print "$_ /Applications/" . "x" x 200 . "\n" for 1 .. 5000;
+];
+$shim.add('ps').chmod(0o755);
+for <INSTALL bin/onefite> -> $f {
+    my $sub = $?FILE.IO.parent.parent.add($f).slurp.match(/^^ 'sub legacy-web-services' .*? \n '}' $$/).Str;
+    my $script = $tmp.add('legacy.raku');
+    $script.spurt: "$sub\nsay 'found ', +legacy-web-services(engine => '/none');\n";
+    my $proc = Proc::Async.new($*EXECUTABLE, ~$script);
+    my $said = '';
+    $proc.stdout.tap({ $said ~= $_ });
+    my $done = $proc.start;
+    await Promise.anyof($done, Promise.in(30));
+    $proc.kill(SIGKILL) unless $done;
+    is $said.trim, 'found 0', "$f: a process list of 1 MB is read to its end";
+}

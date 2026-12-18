@@ -1442,9 +1442,12 @@ multi MAIN ('upgrade',
 # asked port, allow-public.
 sub legacy-web-services(Str :$engine! --> List) {
     my $p = run 'ps', '-u', ~$*USER, '-o', 'pid=,args=', :out, :err;
+    # ps's output first: it outgrows the pipe (64 KB, easily on a Mac), and ps
+    # then waits for a reader before it ends and closes its stderr
+    my $list = $p.out.slurp(:close);
     my $ = $p.err.slurp(:close);
     my $html = (try "$*HOME/public_html".IO.resolve.Str) // '';
-    $p.out.slurp(:close).lines.map(*.words).grep({
+    $list.lines.map(*.words).grep({
         .elems >= 4 && .[1].IO.basename.starts-with('rakudo' | 'raku' | 'perl6')
           && .[2].IO.basename eq 'onefite' | 'onefite-raku' && .[3] eq 'start-web-engine'
           && ((try .[2].IO.resolve.Str) // '') eq $engine
@@ -1481,7 +1484,8 @@ multi MAIN ('uninstall'){
           exit 1;
       }
       MAIN('stop-web-engine');
-      shell "cd { ofe-path() } && git stash && git pull && ./INSTALL -U";
+      # INSTALL stashes and updates the checkout itself (update-checkout)
+      shell "cd { ofe-path() } && ./INSTALL -U";
       exit;  
 }
 
