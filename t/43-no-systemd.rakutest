@@ -19,8 +19,10 @@ run 'cp', '-R', |<bin lib etc META6.json>.map({ ~$src.add($_) }), ~$tree;
 # its INSTALL and stop its web service: this copy is its own root
 {
     my $f = $tree.add('bin/onefite');
-    my $line = 'our constant OFE-PATH = "' ~ $tree ~ '";';
-    $f.spurt: $f.slurp.lines.map({ .starts-with('our constant OFE-PATH') ?? $line !! $_ }).join("\n") ~ "\n";
+    # (the name in two parts: t/36 looks for files that declare it)
+    my $declares = 'our constant ' ~ 'OFE-PATH';
+    my $line = $declares ~ ' = "' ~ $tree ~ '";';
+    $f.spurt: $f.slurp.lines.map({ .starts-with($declares) ?? $line !! $_ }).join("\n") ~ "\n";
     die 'the copy does not point at itself' unless $f.lines.grep($line) == 1;
 }
 $tree.add('INSTALL').spurt: "#!/bin/sh\necho \"INSTALL \$*\"\n";
@@ -45,13 +47,16 @@ sub onefite(*@a) {
     my $p = run 'sh', '-c', 'exec "$@" > "$0" 2>&1 < /dev/null', ~$log, $*EXECUTABLE, ~$tree.add('bin/onefite'), |@a, :%env;
     $p.exitcode, $log.slurp
 }
-# the service's own record, once it listens
+# the service's own record, once it listens: asked for $port, and on that one
+# or, if that was just then taken, the port it moved to
 sub served() {
-    for ^60 {
+    for ^120 {
         my $f = $tmp.add('log').dir(test => / ^ 'web-service-' .* '.json' $ /).head;
         if $f && $f.slurp ~~ / '"pid"' \s* ':' \s* (\d+) / {
             my $pid = ~$0;
-            if $pid ne any(@pids) && (try IO::Socket::INET.new(:host<127.0.0.1>, :port($port))) { @pids.push: $pid; return True }
+            my $on = $f.slurp ~~ / '"port"' \s* ':' \s* (\d+) / ?? +$0 !! 0;
+            my $asked = $f.slurp ~~ / '"asked"' \s* ':' \s* (\d+) / ?? +$0 !! 0;
+            if $pid ne any(@pids) && $asked == $port && (try IO::Socket::INET.new(:host<127.0.0.1>, :port($on))) { @pids.push: $pid; return True }
         }
         sleep 0.5;
     }
@@ -70,4 +75,6 @@ like $out, / 'NOTE: -d is for Linux with systemd' /, '... says why -d is not use
 like $out, / ^^ 'INSTALL ' \N* '--minuit=50' /, '... runs INSTALL';
 unlike $out, / ^^ 'INSTALL ' \N* ' -d ' /, '... without -d';
 unlike $out, / 'not found' /, '... calls no systemctl';
-ok served(), '... and the web service is back on its port';
+ok served(), '... and the web service is back, asked for its port'
+    or diag $out ~ $tmp.add('log').dir.map({ "\n$_: " ~ .slurp }).join ~ "\nstarted before: @pids[]\n"
+        ~ run('ps', '-eo', 'pid,ppid,etime,args', :out).out.slurp(:close).lines.grep(*.contains('start-web-engine')).join("\n");

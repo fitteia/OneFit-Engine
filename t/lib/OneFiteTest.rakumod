@@ -9,8 +9,11 @@ use v6;
 
 unit module OneFiteTest;
 
-sub onefite-cmd(Str:D $root = '.') is export {
+# The tree of the running test (t/NAME.rakutest), whatever the current folder:
+# onefite-raku test runs the installed tests from anywhere.
+my $tree = $*PROGRAM.absolute.IO.parent.parent.Str;
+
+sub onefite-cmd(Str:D $root = $tree) is export {
     with %*ENV<ONEFITE_TEST_BIN> { return ($_,) }
-    $root eq '.' ?? ($*EXECUTABLE, '-Ilib', 'bin/onefite')
-                 !! ($*EXECUTABLE, "-I$root/lib", "$root/bin/onefite")
+    ($*EXECUTABLE, "-I$root/lib", "$root/bin/onefite")
 }
