@@ -40,9 +40,9 @@ docker run --rm --network none --volume "$out:/out:ro" \
   ofe-rakupp-package-test sh /smoke-preview.sh
 ```
 
-The pinned Rakupp release and third-party module archives are verified before
-use. The module installer resolves against the locked, unpacked
-distributions.
+The build compiles the Rakupp fork revision in `build-compiler.sh`.
+Third-party module archives are checked against `modules.lock`, and the
+module installer resolves against the locked, unpacked distributions.
 
 ## Rechecking Rakupp workarounds
 
@@ -91,10 +91,10 @@ web jobs and logs in `/var/lib/onefite-rakupp`. Package removal and purge
 preserve that service data. Installation respects the local Debian
 service policy and upgrades preserve an administrator's disablement.
 
-The preview defaults to the interpreter bundle. Set
-`OFE_RAKUPP_MODE=exe` in the build container
-to compare native code generation after the source changes land. The build
-records the native routine count and ELF version requirements for review.
+The release and preview build default to `--exe --standalone` and check
+the executable manifest for native mode. Previews can set
+`OFE_RAKUPP_MODE=bundle` in the build container. The build records the
+compiler revision, native routine count and ELF version requirements.
 The Cro binding needs the unversioned `libssl.so`, supplied by `libssl-dev`
 on Debian. The launcher puts packaged C and plotting helpers first on PATH.
 

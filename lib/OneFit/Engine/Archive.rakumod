@@ -37,7 +37,7 @@ class HistoryLog is export {
 		%!arch = from-json( "$!path/$!file".IO.slurp ).Hash.Slip if "$!path/$!file".IO.e;
 	}
 
-	multi method fit($s) {
+	multi method fit($s, Str :$launcher = 'onefite') {
 		my @keys =  %!arch.keys.sort;
 		my $selected = @keys.tail;
 		my @a = $s.words;	
@@ -49,6 +49,7 @@ class HistoryLog is export {
 		}
 		try { 
 			my $cmd = %!arch{$selected}.subst('#','\#').subst(/ <ws> '--ar' \w* <ws> /,' ');
+			$cmd .= subst(/^ 'onefite' >>/, { $launcher });
 			note "===> trying to execute: unzip -o $!path/{$selected}.zip; $cmd $add-options";
 			shell("unzip -o $!path/{$selected}.zip; $cmd  $add-options");
 	   	}

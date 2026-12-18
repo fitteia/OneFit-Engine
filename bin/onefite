@@ -1173,7 +1173,7 @@ multi MAIN( 'archive',
 ) {
 	if $fit.so && %_.so { for %_.kv -> $k, $v { $fit ~= $v.isa(Bool) ?? " --$k" !! " --$k='$v'" } }
 	my $log = HistoryLog.new;
-	if $fit.defined and $fit.chars { $log.fit($fit) }
+	if $fit.defined and $fit.chars { $log.fit($fit, :launcher(self-shell())) }
 	else { $log.print() }
 }
 
@@ -2890,12 +2890,14 @@ sub compiled-program() {
 	$compiled
 }
 sub self-command() {
+	state $program = $*PROGRAM-NAME.IO.absolute;
+	state $source-lib = $*PROGRAM-NAME.IO.resolve.parent.parent.add('lib');
 	state @command = $*EXECUTABLE.absolute,
-		|(compiled-program() ?? () !! $*PROGRAM-NAME.IO.absolute),
+		|(compiled-program() ?? () !! ("-I$source-lib", $program)),
 		|($ofe-path-option.defined ?? ('--ofe-path', $ofe-path-option) !! ());
 	@command
 }
-sub self-shell() { self-command().map({ "'$_'" }).join(" ") }
+sub self-shell() { self-command().map({ "'" ~ .subst("'", "'\\''", :g) ~ "'" }).join(' ') }
 
 # ---------- macOS detection ----------
 sub is-macos() {

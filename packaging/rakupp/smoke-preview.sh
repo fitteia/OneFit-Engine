@@ -11,7 +11,7 @@ test -z "$(command -v rakupp || true)"
 if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     if [ -d /previous ]; then
         (cd /previous && sha256sum -c SHA256SUMS && dpkg -i ./onefite-rakupp_*.deb)
-        onefite-rakupp --version | grep -F 'OneFit-Engine version: 1.3.2'
+        onefite-rakupp --version | grep -F "OneFit-Engine version: ${PREVIOUS_VERSION:?missing PREVIOUS_VERSION}"
         printf 'PORT=8242\n' > /etc/default/onefite-rakupp
     fi
     dpkg -i ./onefite-rakupp_*.deb
