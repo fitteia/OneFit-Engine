@@ -22,8 +22,8 @@ onefite fit line-fit.json --fit-methods='simp scan min minos'
 
 - The main commands are `fit`, `create`, `plot`, `random`, `convert`,
   `archive`, `list`, `help`, `path` and `man`.
-- `./INSTALL --alias=ofe` also installs the command under a short name, such
-  as `ofe`.
+- `ofe` is its short name (OFE-Go's is `ofego`, OFE-Rakupp's `ofepp`);
+  `./INSTALL --alias=NAME` adds another
 
 ### OFE-GUI
 
@@ -275,6 +275,8 @@ part (`.json`, `...json`, `--zip-to=..`) is refused before anything is removed.
     `etc/engine.json`, and puts the previous engine back if the build fails;
   - `onefite uninstall` removes the engine;
   - `onefite test` runs the test suite;
+  - `onefite-raku test parity` runs the same fits through OFE-Raku,
+    OFE-Rakupp and OFE-Go and compares the results;
   - `onefite service start`, `stop`, `log` and `PID` manage the HTTP service.
 - **Extend the engine** in three ways:
   - `--define-alias=NAME` saves a fitted model as a local alias in

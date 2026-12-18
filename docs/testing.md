@@ -26,6 +26,37 @@ onefite test 00-use 04-convert --no-post-install
 Selected tests run concurrently and write combined diagnostics to
 `/tmp/tests.log`.
 
+## The engines against each other
+
+```bash
+onefite-raku test parity
+```
+
+runs the same fits through OFE-Raku, OFE-Rakupp and OFE-Go and compares what
+they give; about 10 minutes. `onefite-rakupp test parity` and
+`onefite-go test parity` start the same comparison.
+
+- `t/45-rakupp-parity`: every data command of `onefite-rakupp` (fits of each
+  kind and their options, saved fits, batches, plots, `create`, `convert`,
+  `random`, inverse Laplace, errors) against this OFE-Raku: exit status, what
+  it prints, the files it leaves and the numbers in them.
+- `t/46-engines-parity`: a linear, individual, global, hybrid and
+  two-exponential fit and the Florence extension's reference fit, on the
+  command line of each engine, through OFE-GUI's `/api/run` and through the
+  Raku engines' web services: values, errors, chi2 and convergence status.
+  Then both web services side by side: their ports, and one stopping and
+  starting again while the other keeps answering.
+
+Each program is run by its full path, in a folder and home of the test's own:
+installed services, settings and fits are not touched. OFE-Raku is the
+reference, so it must be installed; a missing engine or OFE-GUI is named and
+left out. The exit status is 0 for the same results, 1 for differences and 2
+when OFE-Raku is the only engine (its known answers are still checked).
+
+`ONEFITE_TEST_BIN`, `ONEFITE_GO_BIN` and `ONEFITE_GUI_BIN` choose other
+programs than the installed ones, `ONEFITE_PARITY=hybrid,batch` only some of
+`t/45`'s cases, and `ONEFITE_PARITY_KEEP=1` keeps the folders.
+
 ## Post-install tests
 
 `--post-install` is enabled by default for `onefite test`. It always runs a

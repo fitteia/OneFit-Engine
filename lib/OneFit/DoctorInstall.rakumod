@@ -135,12 +135,12 @@ our sub doctor-install(
 # another program, a dead link (nothing shows whose it was) - is reported and
 # never replaced.
 #
-#  - a source install to the site: /usr/local/bin/onefite-raku, and
+#  - a source install to the site: /usr/local/bin/onefite-raku and ofe, and
 #    /usr/local/bin/onefite while it is missing or already a Raku launcher's
 #    (the engine installed first keeps the plain name: OFE-Go's is left alone);
 #  - a source install to one user: onefite in the install's own bin folder;
-#  - a package: its commands are dpkg's (/usr/bin/onefite-rakupp and
-#    onefite-raku++), so nothing to link.
+#  - a package: its commands are dpkg's (/usr/bin/onefite-rakupp,
+#    ofepp and onefite-raku++), so nothing to link.
 #
 # ONEFITE_LAUNCHER and ONEFITE_LINK_DIR, when set, replace the launcher and
 # /usr/local/bin - for the tests only.
@@ -185,14 +185,14 @@ sub link-plan(IO::Path $dst, Str $src --> List) {
 
 our sub doctor-relink(--> Int) is export {
     if ofe-layout() eq 'package' {
-        note "===> a package's commands are the package's (/usr/bin/onefite-rakupp, onefite-raku++): nothing to link";
+        note "===> a package's commands are the package's (/usr/bin/onefite-rakupp, ofepp, onefite-raku++): nothing to link";
         return 0;
     }
     my $launcher = raku-launcher();
     fail-install("--relink: no installed onefite launcher found (INSTALL installs it with zef)") unless $launcher && $launcher.IO.e;
     my $to-user = $launcher.starts-with("$*HOME/") && !%*ENV<ONEFITE_LINK_DIR>;
     my $dir = $to-user ?? tools-bin-dir().IO !! (%*ENV<ONEFITE_LINK_DIR> // '/usr/local/bin').IO;
-    my @names = $to-user ?? ('onefite',) !! ('onefite-raku', 'onefite');
+    my @names = $to-user ?? ('onefite',) !! ('onefite-raku', 'ofe', 'onefite');
     for @names -> $name {
         my $dst = $dir.add($name);
         my ($what, $msg) = link-plan($dst, $launcher);

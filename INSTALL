@@ -635,6 +635,19 @@ sub link-onefite ($onefite-bin) {
 	}
 }
 
+# ofe: OFE-Raku's short name (OFE-Go's is ofego, OFE-Rakupp's ofepp). Never
+# taken from another program: only a missing name, a dead link, or a link to
+# this engine's launcher is written.
+sub link-ofe($onefite-bin) {
+	my $link = '/usr/local/bin/ofe';
+	if raku-onefite-link($link) || !($link.IO.l || $link.IO.e) {
+		run |$SUDO.words, 'ln', '-sfn', ~$onefite-bin, $link;
+	}
+	else {
+		note "===> keeping $link, which is not this engine's: use onefite-raku";
+	}
+}
+
 sub uninstall () {
 	my $dir = "/usr/local/bin";
 	# the links to this engine's onefite (onefite-raku, --alias names), not
@@ -666,7 +679,7 @@ sub uninstall () {
    	zef-uninstall-onefit();
 	# the pages install-manpage wrote (/usr/share/man/man1/onefite.1.gz is the
 	# Go engine's package)
-	shell "$SUDO rm -f " ~ <onefite.1 onefite.1.gz onefite-raku.1 onefite-raku.1.gz>.map({ "/usr/local/share/man/man1/$_" }).join(' ');
+	shell "$SUDO rm -f " ~ <onefite.1 onefite.1.gz onefite-raku.1 onefite-raku.1.gz ofe.1 ofe.1.gz>.map({ "/usr/local/share/man/man1/$_" }).join(' ');
    	exit;
 }
 
@@ -783,7 +796,8 @@ sub install (:$test,:$to-site, :$bindir, :%own-tools) {
 	    	my $onefite-bin = CompUnit::RepositoryRegistry.repository-for-name("site") ~ "/bin/onefite";
 	    	$onefite-bin = "$*HOME/.raku/bin/onefite" if "$*HOME/.raku/bin/onefite".IO.e;
 	    	link-onefite($onefite-bin) if $onefite-bin.IO.e;
-	    	shell("cd /usr/local/bin && sudo ln -s $onefite-bin onefite-raku") if $onefite-bin.IO.e
+	    	shell("cd /usr/local/bin && sudo ln -s $onefite-bin onefite-raku") if $onefite-bin.IO.e;
+	    	link-ofe($onefite-bin) if $onefite-bin.IO.e
 		}
 		else {
 	    	my $onefite-bin = CompUnit::RepositoryRegistry.repository-for-name("home") ~ "/bin/onefite";
@@ -802,7 +816,8 @@ sub install (:$test,:$to-site, :$bindir, :%own-tools) {
 		$onefite-bin = "$*HOME/.raku/bin/onefite" if "$*HOME/.raku/bin/onefite".IO.e;
 		if $to-site {
    		 	link-onefite($onefite-bin) if $onefite-bin.IO.e;
-   		 	shell("cd /usr/local/bin && sudo ln -s $onefite-bin onefite-raku") if $onefite-bin.IO.e
+   		 	shell("cd /usr/local/bin && sudo ln -s $onefite-bin onefite-raku") if $onefite-bin.IO.e;
+   		 	link-ofe($onefite-bin) if $onefite-bin.IO.e
 		}
 		else {
 	    	shell("cd $*CWD/../bin && ln -s  $onefite-bin") if $onefite-bin.IO.e
@@ -921,7 +936,7 @@ sub legacy-web-services(Str :$engine! --> List) {
 	my $html = (try "$*HOME/public_html".IO.resolve.Str) // '';
 	$list.lines.map(*.words).grep({
 		.elems >= 4 && .[1].IO.basename.starts-with('rakudo' | 'raku' | 'perl6')
-		  && .[2].IO.basename eq 'onefite' | 'onefite-raku' && .[3] eq 'start-web-engine'
+		  && .[2].IO.basename eq 'onefite' | 'onefite-raku' | 'ofe' && .[3] eq 'start-web-engine'
 		  && ((try .[2].IO.resolve.Str) // '') eq $engine
 		  && ((try "/proc/{.[0]}/cwd".IO.resolve.Str) // '') eq $html
 		  && !((try "/proc/{.[0]}/cgroup".IO.slurp) // '').contains('.service')
@@ -1051,7 +1066,7 @@ sub install-manpage( :$macos = False ) {
 	run |$SUDO.words, 'mkdir', '-p', $mandir;
 	# onefite-raku's page, and onefite's while /usr/local/bin/onefite is this
 	# engine (else `man onefite` showed this page for the Go one)
-	my @names = 'onefite-raku', |('onefite' if raku-onefite-link('/usr/local/bin/onefite'));
+	my @names = 'onefite-raku', |<onefite ofe>.grep({ raku-onefite-link("/usr/local/bin/$_") });
 	run |$SUDO.words, 'rm', '-f', "$mandir/onefite.1", "$mandir/onefite.1.gz" unless 'onefite' (elem) @names;
 	for @names -> $name {
 		if $macos {

@@ -18,6 +18,7 @@ root=/opt/onefite-rakupp
 version=$(onefite-rakupp --version)
 printf '%s\n' "$version" | grep -F 'OneFit-Engine version:'
 test "$(onefite-raku++ inverse-laplace --protocol-version)" = 5
+test "$(ofepp inverse-laplace --protocol-version)" = 5
 test "$(OFE_PATH=/opt/onefite-go onefite-rakupp path --src)" = "$root"
 test -f "$root/etc/package-layout"
 grep -Fq '"2exp"' "$root/etc/aliases.json"
@@ -52,6 +53,7 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     dpkg -r onefite-rakupp
     test ! -e /usr/bin/onefite-rakupp
     test ! -L /usr/bin/onefite-raku++
+    test ! -L /usr/bin/ofepp
     test -f "$root/etc/engine.json"
     grep -Fxq 'PORT=8242' "$service_config"
     state="$HOME/.local/share/onefite-rakupp"

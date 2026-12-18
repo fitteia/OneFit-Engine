@@ -1025,6 +1025,14 @@ if @*ARGS && @*ARGS[0] eq 'fit' {
 	@*ARGS = @*ARGS.map({ $_ eq @pos[0] ?? |split-packed($_) !! $_ }) if @pos == 1 && is-packed-job(@pos[0]);
 }
 
+# A data or input file that is not there ends the command with one line.
+# Checked in the command, not in its parameters: in a "where" Rakudo passes a
+# die or exit on, Rakupp takes it for "not this command" and prints the usage.
+# (Their "where { True }" keeps the order the commands are tried in.)
+sub need-files(*@files) {
+	with @files.first({ !.IO.e }) { note "$_ doesn't exist!"; exit 1 }
+}
+
 proto MAIN(|) { * };
 
 # The C-code root: c-code-root() in OneFit::Path.
@@ -1228,10 +1236,11 @@ multi MAIN ('list','aliases',
 
 #| onefite convert sav <-> json files 
 multi MAIN ('convert',
-    Str $input-file where { $input-file.IO.e or die "$input-file dosen't exist!" }, #= name of the file to be converted (sav or json)
+    Str $input-file where { True }, #= name of the file to be converted (sav or json)
     Str $output-file, #= name of the converted file (sav or json)
     Str :wf(:$work-folder) = "/tmp" #= work folder for onefite convert
    ) {
+	need-files($input-file);
 	   	note "===> work folder: $work-folder,  use --work-folder=\"<other folder>\" " if $work-folder ~~ /^ '/' tmp $/;
 		do {
 			$work-folder.IO.mkdir;
@@ -1281,7 +1290,7 @@ multi MAIN ('path',
 #|(onefite doctor: check what fits need; --install (re)builds the engine first)
 multi MAIN ('doctor',
 	Bool :$install = False, #= build minuit, onefite-c-code and the extensions into the engine root, then check
-	Bool :$relink = False, #= restore this install's command links (onefite-raku, onefite while it is this engine's), without building
+	Bool :$relink = False, #= restore this install's command links (onefite-raku, ofe, and onefite while it is this engine's), without building
 	Int  :$minuit-max-params, #= with --install: MINUIT's parameter limit (else the installed one, or 1000)
 	Int  :$minuit, #= with --install: the same as --minuit-max-params (INSTALL's name)
 	Bool :$keep-minuit = False, #= with --install: keep an installed libminuit.a while minuit's checkout is unchanged
@@ -1452,7 +1461,7 @@ sub legacy-web-services(Str :$engine! --> List) {
     my $html = (try "$*HOME/public_html".IO.resolve.Str) // '';
     $list.lines.map(*.words).grep({
         .elems >= 4 && .[1].IO.basename.starts-with('rakudo' | 'raku' | 'perl6')
-          && .[2].IO.basename eq 'onefite' | 'onefite-raku' && .[3] eq 'start-web-engine'
+          && .[2].IO.basename eq 'onefite' | 'onefite-raku' | 'ofe' && .[3] eq 'start-web-engine'
           && ((try .[2].IO.resolve.Str) // '') eq $engine
           && ((try "/proc/{.[0]}/cwd".IO.resolve.Str) // '') eq $html
           && !((try "/proc/{.[0]}/cgroup".IO.slurp) // '').contains('.service')
@@ -1839,7 +1848,7 @@ multi MAIN ('start-engine',
 #|(onefite create a json file from cmd line)
 multi MAIN  ('create',
 	     Str  $function is copy, #= fitting function
-	     *@data-files where { @data-files.map({ .IO.e or die("$_ doesn't exist!")}) }, 
+	     *@data-files where { True }, 
 		 Str  :ac(:AC(:AuxCode(:auxcode(:$aux-code)))) = "", #= additional auxiliar code
 		 Bool :ax(:auto-x(:$autox)),#= auto scale x
    		 Bool :ay(:auto-y(:$autoy)),#= auto scale y
@@ -1867,6 +1876,7 @@ multi MAIN  ('create',
 	     Str  :wf(:$work-folder) = '.', #= set a different work folder
 		 *%_
 	    ){
+	need-files(@data-files);
 	note "===> onefite options: { %_.keys.map({ "--" ~ $_ }) } not defined...continue..." if %_.keys and !$quiet;
     my $name = "ofe-tmp";
     exit(1) unless work-name-ok($work-folder, $name);
@@ -1926,7 +1936,7 @@ multi MAIN  ('create',
 
 multi MAIN  ('random',
 	     Str  $function, 
-	     *@data-files where { @data-files.map({ .IO.e or die("$_ doesn't exist!")}) },
+	     *@data-files where { True },
 		 Bool :ax(:auto-x(:$autox)),#= auto scale x
    		 Bool :ay(:auto-y(:$autoy)),#= auto scale y
    		 Bool :axy(:auto-xy(:$autoxy)),#= auto scale xy
@@ -1944,6 +1954,7 @@ multi MAIN  ('random',
 	     Str  :wf(:$work-folder) = '.',
 	     Str  :z(:zt(:$zip-to)), #= zip work-folder to zipfile
 	    ){
+	need-files(@data-files);
 	my $no-plot = !$plot || $np;
     my %e = parse-function($function.subst(/\n|\r/,'',:g), @data-files,$data-labels);
     %e<FitType>="Global" if $global;
@@ -1980,7 +1991,7 @@ multi MAIN  ('random',
 
 multi MAIN  ('fit',
 	Str  $function is copy where { !is-complete-fit($_) }, # else parallel fits, below
-   	*@data-files where { @data-files.map({ .IO.e or die("$_ doesn't exist!")}) },
+   	*@data-files where { True },
 	Str  :a(:da(:define-alias(:alias(:$dali))))="",
 	Str  :ac(:AC(:AuxCode(:auxcode(:$aux-code)))) = "",
 	Bool :ar(:$archive) = False, #= add log entry and archive data
@@ -2022,6 +2033,7 @@ multi MAIN  ('fit',
 	 Str  :z(:zt(:$zip-to)),
 	 *%_
 	    ){
+	need-files(@data-files);
 	my $no-plot = !$plot || $np;
     %_<plot>:delete;
 	jobs-without-parallel-fits() if %_<jobs>:exists;
@@ -2238,7 +2250,7 @@ multi MAIN  ('fit',
 	}
 
 	do {
-		say "{'-' x 80}\nfile $input-file dosen't exist\n{'-' x 80}";
+		say "{'-' x 80}\nfile $input-file doesn't exist\n{'-' x 80}";
 		exit(1);
 	} unless $input-file.IO.e;
 	note "===> onefite options: { %_.keys.grep(/^<-[#]>/).map({ "--" ~ $_ }) } not defined...continue..." if %_.keys.grep(/^<-[#]>/) and !$quiet;
@@ -2392,7 +2404,7 @@ MSG
 
 
 multi MAIN  ('plot',
-	     Str $input-file where { $input-file.IO.e or die "$input-file dosen't exist!" }, # name of the (sav or json) to compile
+	     Str $input-file where { True }, # name of the (sav or json) to compile
 	   	 Bool :ax(:auto-x(:$autox)),#= auto scale x
    		 Bool :ay(:auto-y(:$autoy)),#= auto scale y
    		 Bool :axy(:auto-xy(:$autoxy)),#= auto scale xy
@@ -2403,6 +2415,7 @@ multi MAIN  ('plot',
 	     Str  :sds(:selected-dataset(:$selected-datasets)) = "", #= comma-separated TAG values, #N/$N selectors, or inclusive #N-#M ranges to read
 	     Str  :wf(:$work-folder) = '.'
 	    ){
+	need-files($input-file);
 	    my $name = $input-file.IO.basename.subst(/\.sav|\.json/,'',:g);
 	    exit(1) unless work-name-ok($work-folder, $name);
 	    run 'rm', '-rf', '--', "$work-folder/$name" if "$work-folder/$name".IO.d;
@@ -2430,6 +2443,38 @@ multi MAIN ('test','list') {
 #    my $test-path=OFE-PATH.subst("rakumod/OFE","t");
     dir($test-path).grep(*.f).grep(/rakutest/).map( { .subst("$test-path/","",:g).say });
 }	    
+
+#| Run the same fits through onefite-raku, onefite-rakupp and onefite-go (those installed) and compare the results; about 10 minutes
+multi MAIN ('test','parity') {
+	# the comparison is OFE-Raku's: from the package, its onefite-raku runs it
+	my $root = ofe-path();
+	my %env = %*ENV;
+	%env<ONEFITE_PARITY> //= 'all';
+	if ofe-layout() eq 'package' {
+		%env<ONEFITE_TEST_BIN> = $*EXECUTABLE.absolute;
+		my $raku = (|$*SPEC.path, '/usr/local/bin').map({ .IO.add('onefite-raku') }).first({ .f && .x });
+		without $raku { note "onefite: test parity needs OFE-Raku (onefite-raku): the reference it compares with, and where the test is"; exit 2 }
+		$root = run(~$raku, 'path', '--src', :out).out.slurp(:close).lines.tail // '';
+	}
+	my @tests = <45-rakupp-parity 46-engines-parity>.map({ "$root/t/$_.rakutest" });
+	unless all(@tests).IO.f { note "onefite: the OFE-Raku in $root has no parity test: upgrade it (onefite-raku upgrade)"; exit 2 }
+	my $raku = ofe-layout() eq 'package' ?? 'raku' !! $*EXECUTABLE.absolute;
+	$*OUT.out-buffer = False;   # each result as it comes
+	my $failed = 0;
+	my $others = False;
+	for @tests -> $t {
+		my $p = run $raku, "-I$root/lib", $t, :out, :%env;
+		for $p.out.lines {
+			.say;
+			$others = True if / '# compared:' /;
+		}
+		my $ = $p.out.close;   # sunk, a failed test's would end this here
+		$failed++ if $p.exitcode != 0;
+	}
+	say $failed ?? "===> parity: DIFFERENCES - see the lines starting with \"not ok\""
+		!! $others ?? "===> parity: the same results" !! "===> parity: nothing to compare with";
+	exit $failed ?? 1 !! $others ?? 0 !! 2;
+}
 
 multi MAIN ('test',
 	    *@arr,

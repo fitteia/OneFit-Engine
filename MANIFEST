@@ -137,6 +137,9 @@ t/41-web-access.rakutest
 t/42-update-checkout.rakutest
 t/43-no-systemd.rakutest
 t/44-site-install-owner.rakutest
+t/45-rakupp-parity.rakutest
+t/46-engines-parity.rakutest
+t/47-missing-file.rakutest
 t/4/fitenv.stp
 t/4/test4.sav
 t/5/fitenv1.stp
