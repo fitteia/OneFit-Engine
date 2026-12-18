@@ -115,7 +115,9 @@ jobs:
       - name: Upgrade through Homebrew and verify installed commands
         run: |
           brew tap fitteia/ofe https://github.com/fitteia/OneFit-Engine-Releases.git
+          brew trust --formula fitteia/ofe/onefite-rakupp
           tap=$(brew --repository fitteia/ofe)
+          git -C "$tap" fetch origin tag suite-0.9.12
           git -C "$tap" checkout --detach suite-0.9.12
           formula="$tap/Formula/onefite-rakupp.rb"
           brew install fitteia/ofe/onefite-rakupp
@@ -152,7 +154,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            mapfile -d '' -t files < <(find artifacts \( -name '*.deb' -o -name '*.tar.gz' -o -name '*.sha256' \) -print0)
-            gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY"
+          if existing=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); then
+            files=()
+            while IFS= read -r -d '' file; do
+              if ! grep -Fxq "${file##*/}" <<< "$existing"; then
+                files+=("$file")
+              fi
+            done < <(find artifacts \( -name '*.deb' -o -name '*.tar.gz' -o -name '*.sha256' \) -print0)
+            if ((${#files[@]})); then
+              gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY"
+            fi
           fi
