@@ -171,7 +171,12 @@ sub plain(Str $text is copy, Str $who, IO::Path $dir --> Str) {
     for @roots { $text .= subst($_, 'ROOT', :g) }
     $text .= subst(~%home{$who}, 'HOME', :g);
     my @lines;
+    # each interpreter writes a usage's descriptions of arguments and options
+    # itself: Rakudo leaves out those that several commands share, Rakupp
+    # repeats them
+    my $usage = $text.contains(/ ^^ 'Usage:' /);
     for $text.lines -> $l is copy {
+        next if $usage && $l ~~ / ^ \s+ [ '-' ** 1..2 <[a..zA..Z]> | '['? '<' <-[>]>+ '>' ] /;
         # most lines are numbers: only those with one of these words need a look
         next if $l.contains(any('Compile time:', 'Total execution time', '"elapsed"', 'wrote MANIFEST'));
         # the compiler's command lines: options and folders of each install
