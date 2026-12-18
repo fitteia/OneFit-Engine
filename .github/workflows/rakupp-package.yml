@@ -1,11 +1,4 @@
-name: OFE-Raku Debian package
-
-# On each OFE-Raku version tag, build onefite-rakupp for ARM64 and amd64 on
-# Debian 13, test it (install, fit, reinstall, remove, purge, offline) and
-# attach the .deb files and their checksums to the tag's GitHub release.
-# A tag pushed before this workflow existed (1.3.0) is built by pushing a
-# branch release-package/TAG at a commit whose sources equal the tag's
-# (build.sh checks it); delete that branch afterwards.
+name: OFE-Rakupp packages
 
 on:
   push:
@@ -14,12 +7,32 @@ on:
       - '[0-9]+.[0-9]+.[0-9]+-*'
     branches:
       - 'release-package/**'
+      - 'candidate-package/**'
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      candidate: ${{ steps.tag.outputs.candidate }}
+    steps:
+      - name: Read version from ref
+        id: tag
+        run: |
+          candidate=0
+          case "$GITHUB_REF" in
+            refs/tags/*) tag=${GITHUB_REF#refs/tags/} ;;
+            refs/heads/release-package/*) tag=${GITHUB_REF#refs/heads/release-package/} ;;
+            refs/heads/candidate-package/*) tag=${GITHUB_REF#refs/heads/candidate-package/}; candidate=1 ;;
+          esac
+          [[ $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]
+          printf 'tag=%s\ncandidate=%s\n' "$tag" "$candidate" >> "$GITHUB_OUTPUT"
+
+  debian:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -29,46 +42,103 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
+    env:
+      OFE_RAKUPP_RELEASE: ${{ needs.version.outputs.tag }}
+      OFE_RAKUPP_CANDIDATE: ${{ needs.version.outputs.candidate }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
-      - name: Release tag
-        id: tag
-        run: |
-          case "$GITHUB_REF" in
-            refs/tags/*) tag=${GITHUB_REF#refs/tags/} ;;
-            refs/heads/release-package/*) tag=${GITHUB_REF#refs/heads/release-package/} ;;
-          esac
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Build on Debian 13 ${{ matrix.arch }}
+          persist-credentials: false
+      - name: Build on Debian 13
         run: |
           docker build --target builder --tag ofe-rakupp-builder packaging/rakupp
           mkdir artifact
-          docker run --rm --env OFE_RAKUPP_RELEASE=${{ steps.tag.outputs.tag }} \
+          docker run --rm --env OFE_RAKUPP_RELEASE --env OFE_RAKUPP_CANDIDATE \
             --volume "$PWD:/src:ro" --volume "$PWD/artifact:/out" \
             ofe-rakupp-builder bash /src/packaging/rakupp/build.sh /out
-      - name: Install, fit, reinstall, remove and purge offline
+      - name: Test clean install and upgrade offline
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
+          previous="$RUNNER_TEMP/previous"
+          mkdir "$previous"
+          base=https://github.com/fitteia/OneFit-Engine-Releases/releases/download/suite-0.9.12
+          asset="onefite-rakupp_1.3.2_${ARCH}.deb"
+          curl -fsSL --retry 2 "$base/$asset" -o "$previous/$asset"
+          curl -fsSL --retry 2 "$base/SHA256SUMS" | awk -v asset="$asset" '$2 == asset' > "$previous/SHA256SUMS"
+
           docker build --target package-test --tag ofe-rakupp-package-test packaging/rakupp
-          docker run --rm --network none --volume "$PWD/artifact:/out:ro" \
-            --env CHECK_PACKAGED_ALIASES=1 --env CONFIGURE_PACKAGE=1 \
-            --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
-            ofe-rakupp-package-test sh /smoke-preview.sh
-      - name: Checksum
+          for lifecycle in clean upgrade; do
+            previous_mount=()
+            if [[ "$lifecycle" = upgrade ]]; then
+              previous_mount=(--volume "$previous:/previous:ro")
+            fi
+            docker run --rm --network none --volume "$PWD/artifact:/out:ro" \
+              "${previous_mount[@]}" --env "NATIVE_VERSION=$OFE_RAKUPP_RELEASE" \
+              --env CHECK_PACKAGED_ALIASES=1 --env CONFIGURE_PACKAGE=1 \
+              --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
+              --volume "$PWD/packaging/rakupp/smoke-native.sh:/smoke-native.sh:ro" \
+              ofe-rakupp-package-test sh /smoke-preview.sh
+          done
+      - name: Write detached checksum
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           cd artifact
-          sha256sum onefite-rakupp_*.deb > onefite-rakupp_${{ matrix.arch }}.sha256
-          cat onefite-rakupp_${{ matrix.arch }}.sha256
+          sha256sum onefite-rakupp_*.deb > "onefite-rakupp_$ARCH.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: onefite-rakupp-${{ steps.tag.outputs.tag }}-${{ matrix.arch }}
+          name: onefite-rakupp-${{ needs.version.outputs.tag }}-${{ matrix.arch }}
           path: artifact/
           if-no-files-found: error
 
+  macos:
+    needs: version
+    if: ${{ !contains(needs.version.outputs.tag, '-') }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      OFE_RAKUPP_RELEASE: ${{ needs.version.outputs.tag }}
+      OFE_RAKUPP_CANDIDATE: ${{ needs.version.outputs.candidate }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build Apple Silicon archive
+        run: |
+          brew install gcc openssl@3 perl
+          bash packaging/rakupp/build-macos.sh "$PWD" "$OFE_RAKUPP_RELEASE" "$RUNNER_TEMP/ofe-artifacts"
+      - name: Upgrade through Homebrew and verify installed commands
+        run: |
+          brew tap fitteia/ofe https://github.com/fitteia/OneFit-Engine-Releases.git
+          tap=$(brew --repository fitteia/ofe)
+          git -C "$tap" checkout --detach suite-0.9.12
+          formula="$tap/Formula/onefite-rakupp.rb"
+          brew install fitteia/ofe/onefite-rakupp
+          ofepp --version | grep -F 'OneFit-Engine version: 1.3.2'
+          archive="$RUNNER_TEMP/ofe-artifacts/onefite-rakupp-$OFE_RAKUPP_RELEASE-darwin-arm64.tar.gz"
+          sha=$(shasum -a 256 "$archive" | awk '{print $1}')
+          sed -i '' -E \
+            -e "s|^  url .*|  url \"file://$archive\"|" \
+            -e "s|^  sha256 .*|  sha256 \"$sha\"|" \
+            -e "s|^  version .*|  version \"$OFE_RAKUPP_RELEASE\"|" "$formula"
+          brew upgrade fitteia/ofe/onefite-rakupp
+          brew test fitteia/ofe/onefite-rakupp
+          bash packaging/rakupp/smoke-native.sh "$(brew --prefix)/var/onefite-rakupp" \
+            "$OFE_RAKUPP_RELEASE" "$(brew --prefix onefite-rakupp)/share/onefite-rakupp/build-info.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: onefite-rakupp-${{ needs.version.outputs.tag }}-darwin-arm64
+          path: ${{ runner.temp }}/ofe-artifacts/
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [version, debian, macos]
+    if: ${{ !cancelled() && needs.version.outputs.candidate == '0' && needs.debian.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -77,20 +147,12 @@ jobs:
         with:
           pattern: onefite-rakupp-*
           path: artifacts
-      - name: Attach to the release
+      - name: Attach packages to the existing component release
         env:
           GH_TOKEN: ${{ github.token }}
-          REF: ${{ github.ref }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          case "$REF" in
-            refs/tags/*) tag=${REF#refs/tags/} ;;
-            refs/heads/release-package/*) tag=${REF#refs/heads/release-package/} ;;
-          esac
-          files=$(find artifacts -name 'onefite-rakupp_*.deb' -o -name 'onefite-rakupp_*.sha256')
-          echo "$files"
-          # pre-releases have no release page: the files stay workflow artifacts
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" $files -R "$GITHUB_REPOSITORY" --clobber
-          else
-            echo "No release page for $tag: the packages stay as workflow artifacts."
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mapfile -d '' -t files < <(find artifacts \( -name '*.deb' -o -name '*.tar.gz' -o -name '*.sha256' \) -print0)
+            gh release upload "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY"
           fi

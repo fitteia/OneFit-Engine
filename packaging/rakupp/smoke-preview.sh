@@ -9,6 +9,11 @@ test -z "$(command -v rakudo || true)"
 test -z "$(command -v rakupp || true)"
 
 if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
+    if [ -d /previous ]; then
+        (cd /previous && sha256sum -c SHA256SUMS && dpkg -i ./onefite-rakupp_*.deb)
+        onefite-rakupp --version | grep -F 'OneFit-Engine version: 1.3.2'
+        printf 'PORT=8242\n' > /etc/default/onefite-rakupp
+    fi
     dpkg -i ./onefite-rakupp_*.deb
 else
     dpkg-deb -x ./onefite-rakupp_*.deb /
@@ -35,7 +40,11 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
     service_link=/etc/systemd/system/multi-user.target.wants/onefite-rakupp.service
     service_config=/etc/default/onefite-rakupp
     test -L "$service_link"
-    grep -Fxq 'PORT=8142' "$service_config"
+    if [ -d /previous ]; then
+        grep -Fxq 'PORT=8242' "$service_config"
+    else
+        grep -Fxq 'PORT=8142' "$service_config"
+    fi
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     (
@@ -45,6 +54,9 @@ if [ "${CONFIGURE_PACKAGE:-0}" = 1 ]; then
             { cat fit.log; exit 1; }
         grep '^linear, 5, 9.1,' fit.log
     )
+    if [ -n "${NATIVE_VERSION:-}" ]; then
+        bash /smoke-native.sh "$root" "$NATIVE_VERSION" /usr/share/doc/onefite-rakupp/build-info.txt
+    fi
     printf 'PORT=8242\n' > "$service_config"
     dpkg -i ./onefite-rakupp_*.deb > "$work/reinstall.log" 2>&1 ||
         { cat "$work/reinstall.log"; exit 1; }
