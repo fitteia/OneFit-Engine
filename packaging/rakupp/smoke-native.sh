@@ -30,8 +30,16 @@ sed -n 's/^RAKUPP-EXE-MANIFEST //p' "$3" | jq -e '.mode == "native"' >/dev/null
 
 printf '1 3.1 0.1\n2 4.9 0.1\n3 7.2 0.1\n4 8.8 0.1\n5 11 0.1\n' > linear.dat
 model='y(x,a:1,b:1)=a+b*x'
-"$cli" fit "$model" linear.dat --no-plot --workers=1 --save-to="$work/job-a.json" | tee fit.log
+if ! "$cli" fit "$model" linear.dat --no-plot --workers=1 --no-parallel \
+    '--fit-methods=simp scan min' --save-to="$work/job-a.json" > fit.log 2> fit.err; then
+    cat fit.log fit.err >&2
+    exit 1
+fi
 grep '^linear, 5, 9.1,' fit.log
+if grep -E 'not defined.*continue|without match' fit.err; then
+    exit 1
+fi
+test -s job-a.json
 cp job-a.json job-b.json
 "$cli" fit job-a.json job-b.json --no-plot --jobs=2 | tee batch.log
 find . -name batch.json -exec jq -e '

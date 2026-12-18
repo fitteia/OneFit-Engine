@@ -2890,10 +2890,10 @@ sub compiled-program() {
 	$compiled
 }
 sub self-command() {
-	state $program = $*PROGRAM-NAME.IO.absolute;
-	state $source-lib = $*PROGRAM-NAME.IO.resolve.parent.parent.add('lib');
 	state @command = $*EXECUTABLE.absolute,
-		|(compiled-program() ?? () !! ("-I$source-lib", $program)),
+		|(compiled-program() ?? () !! (
+			"-I" ~ $*PROGRAM-NAME.IO.resolve.parent.parent.add('lib'),
+			$*PROGRAM-NAME.IO.absolute)),
 		|($ofe-path-option.defined ?? ('--ofe-path', $ofe-path-option) !! ());
 	@command
 }
