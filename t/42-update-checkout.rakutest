@@ -11,7 +11,7 @@ use OneFit::EngineBuild;
 constant URL = 'https://github.com/fitteia/OneFit-Engine.git';
 constant SSH = 'git@github.com:fitteia/OneFit-Engine.git';
 
-plan 30;
+plan 35;
 
 # ---- which origins are the public repository over SSH
 for SSH, 'git@github.com:fitteia/OneFit-Engine', 'ssh://git@github.com/fitteia/OneFit-Engine.git',
@@ -78,6 +78,21 @@ is git($tagged, 'rev-parse', 'HEAD'), $two, '... at the tag';
 
 lives-ok { update(~$https, URL) }, 'an https origin updates as before';
 is git($https, 'rev-parse', 'HEAD'), $two, '... to the new commit';
+
+# ---- git settings that turn every https://github.com/ address into SSH (a
+# Mac's ~/.gitconfig): the saved https origin, and a first download
+{
+    my $config = $tmp.add('gitconfig');
+    $config.spurt: "[url \"git\@github.com:\"]\n\tinsteadOf = https://github.com/\n";
+    temp %*ENV<GIT_CONFIG_GLOBAL> = ~$config;
+    git($https, 'reset', '-q', '--hard', 'v1');
+    is git($https, 'remote', 'get-url', 'origin'), SSH, 'git settings turn the https origin into SSH';
+    lives-ok { update(~$https, URL) }, '... it updates with no SSH key';
+    is git($https, 'rev-parse', 'HEAD'), $two, '... to the new commit';
+    my $first = $tmp.add('first');
+    lives-ok { update(~$first, URL, :tag<v2>) }, '... and a first download works';
+    is git($first, 'rev-parse', 'HEAD'), $two, '... at the tag';
+}
 
 # ---- a failed download stops, with git's own words
 throws-like { update(~$fork, URL) }, Exception, 'a fork over SSH is not redirected: without a key it stops',

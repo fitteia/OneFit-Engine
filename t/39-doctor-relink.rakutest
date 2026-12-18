@@ -88,9 +88,9 @@ is target('onefite-raku'), ~$launcher, '... onefite-raku linked all the same';
 clear();
 $old-raku.symlink($links.add('onefite-raku'));
 $old-raku.symlink($links.add('onefite'));
-relink();
-is target('onefite-raku'), ~$launcher, 'onefite-raku leading to a OneFit-Engine Raku launcher: pointed at this one';
-is target('onefite'), ~$launcher, 'onefite leading to a OneFit-Engine Raku launcher: pointed at this one';
+my ($c4, $e4) = relink();
+is target('onefite-raku'), ~$launcher, 'onefite-raku leading to a OneFit-Engine Raku launcher: pointed at this one' or diag "exit code $c4: $e4";
+is target('onefite'), ~$launcher, 'onefite leading to a OneFit-Engine Raku launcher: pointed at this one' or diag "exit code $c4: $e4";
 
 # ---- not ours: never replaced (Codex review of 9acc480e)
 clear();

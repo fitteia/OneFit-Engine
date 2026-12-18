@@ -40,7 +40,9 @@ sub public-url-options (Str $effective, Str $saved, Str $url --> List) is export
 # (a previous install patches minuit's d506cm.inc).
 sub update-checkout (Str $dir, Str $url, :@reset, Str :$tag = '') is export {
 	unless "$dir/.git".IO.e {
-		my $clone = $tag ?? run('git', 'clone', '--branch', $tag, $url, $dir) !! run('git', 'clone', $url, $dir);
+		# URL as it is, also where git's settings turn https://github.com/ into SSH
+		my @as-is = '-c', "url.$url.insteadOf=$url";
+		my $clone = $tag ?? run('git', |@as-is, 'clone', '--branch', $tag, $url, $dir) !! run('git', |@as-is, 'clone', $url, $dir);
 		die "$dir: git clone failed for $url\n" if $clone.exitcode;
 		return;
 	}

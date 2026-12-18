@@ -83,7 +83,7 @@ my ($c, $o, $e, $cmd) = doctor('--install', "--sources=$s1");
 ok $cmd.elems, 'engine.pl ran' or diag $e;
 is head($root.add('src/c-code')), $c1, 'onefite-c-code cloned from its bundle, inside the package';
 is head($root.add('src/minuit')), $m1, 'minuit cloned from its bundle';
-is git($root.add('src/c-code'), 'remote', 'get-url', 'origin'), 'https://github.com/fitteia/OneFit-Engine-C.git',
+is git($root.add('src/c-code'), 'config', '--get', 'remote.origin.url'), 'https://github.com/fitteia/OneFit-Engine-C.git',
     '... origin is the real repository';
 is git($root.add('src/minuit'), 'symbolic-ref', '--short', 'HEAD'), 'master', '... on the repository\'s own branch (minuit: master)';
 is git($root.add('src/minuit'), 'config', 'branch.master.remote'), 'origin', '... tracking origin';
