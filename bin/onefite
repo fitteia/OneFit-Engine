@@ -354,7 +354,8 @@ using C<IP>, C<PORT>, C<ALLOW_PUBLIC> and C<ALLOWED_HOSTS>. Use
 C<ALLOW_PUBLIC=--allow-public> for a non-loopback address. Debian preserves
 local edits to that file on package upgrades.
 
-Without C<--systemd-daemon>, the service starts in the background
+Without C<--systemd-daemon>, or on a machine without systemd (a Mac), the
+service starts in the background
 (from C<$HOME/public_html>) by stopping the recorded instance and launching
 C<start-web-engine> under C<nohup>. C<--use-ramdisk> copies
 C<$HOME/public_html> onto a fresh RAM disk (backing the original up to
@@ -1327,7 +1328,7 @@ multi MAIN ('doctor',
 multi MAIN ('upgrade',
 	  Bool :apt(:apt-get(:$dpkg)) = True, #= run apt update/upgrade
       Bool :c(:$compile) = True, #= compile before install
-      Bool :d(:$systemd-daemon) = False, #= systemd: rewrite onefite.service, keeping its --ip, --port and --allow-public unless --ip/--port are given
+      Bool :d(:$systemd-daemon) is copy = False, #= systemd: rewrite onefite.service, keeping its --ip, --port and --allow-public unless --ip/--port are given
       Bool :$cernlib = False, #= install cern lib instead of just minuit.a from src
 	  Bool :$docker = False, #= subset of options for a MacOS colima/docker install
 	  Bool :$git = True, #= By default it runs git to pull the package for remote repository
@@ -1354,6 +1355,8 @@ multi MAIN ('upgrade',
       note "(its engine: onefite-rakupp doctor --install --sources={ ofe-path() }/share/engine-sources)";
       exit 1;
   }
+  # INSTALL ignores -d on a Mac; so does the restart at the end
+  $systemd-daemon = False if $systemd-daemon && no-systemd-note();
   # The limit the installed MINUIT was built with: onefite-c-code's engine.pl
   # records it in etc/engine.json and restores d506cm.inc to its committed
   # value after building, so d506cm.inc only still holds it for an engine
@@ -1491,7 +1494,7 @@ multi MAIN ('uninstall'){
 
 #|(onefite web service start)
 multi MAIN ('service','start',	
-      Bool :d(:$systemd-daemon) = False, #= restart the systemd unit with its configured settings
+      Bool :d(:$systemd-daemon) is copy = False, #= restart the systemd unit with its configured settings
       Str  :$ip is copy, #= listen on IP (default 127.0.0.1; loopback unless --allow-public)
       Int  :p(:$port) = 8142, #= web service port
       Bool :$allow-public = False, #= allow a non-loopback IP (anyone who reaches it can run fits)
@@ -1506,6 +1509,7 @@ multi MAIN ('service','start',
 		run "ln", "-s", $RAMDisk, "public_html", :cwd($*HOME);
 		shell "cp -r $*HOME/public_html_bak/* $RAMDisk";
 	  }
+	  $systemd-daemon = False if $systemd-daemon && no-systemd-note();
 	  if $systemd-daemon {
 	    my $unit = ofe-layout() eq 'package' ?? 'onefite-rakupp.service' !! 'onefite.service';
 	    run('sudo', 'systemctl', 'daemon-reload').exitcode == 0 or exit 1;
@@ -1556,6 +1560,14 @@ sub service-unit-of($pid --> Str) {
 	return Str unless $pid ~~ Int && $pid > 0;
 	my $cg = (try "/proc/$pid/cgroup".IO.slurp) // return Str;
 	$cg ~~ / ( <-[/\s]>+ '.service' ) \s* $ / ?? ~$0 !! Str
+}
+
+# -d on a machine without systemd (a Mac, most containers): says so, and
+# the caller runs the web service in the background instead.
+sub no-systemd-note(--> Bool) {
+	return False if $*SPEC.path.first({ .IO.add('systemctl').x });
+	note "===> NOTE: -d is for Linux with systemd, which this machine does not have: the web service runs in the background instead";
+	True
 }
 
 sub own-web-pid() {

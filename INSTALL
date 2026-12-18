@@ -720,7 +720,23 @@ sub prune-stale-onefit-entries() {
 	}
 }
 
+# A site install runs zef as root in the checkout, where Rakudo then leaves
+# root's compiled modules (.precomp, lib/.precomp) and Build its files: the
+# checkout's owner could not write there any more, and onefite-raku test
+# stopped on a .lock (.113, .116). They go back to the owner of the checkout,
+# nothing outside it and no link's target is touched.
+sub give-back-checkout(Str $dir = $*CWD.Str) {
+	my $uid = nqp::stat($dir, nqp::const::STAT_UID);
+	my $gid = nqp::stat($dir, nqp::const::STAT_GID);
+	return if $uid == 0;
+	my @cmd = 'find', $dir, '-xdev', '-user', '0', '-exec', 'chown', '-h', "$uid:$gid", '{}', '+';
+	@cmd.unshift($SUDO) if $SUDO;
+	note "===> $dir: some files are still root's (sudo chown -R $uid:$gid $dir)" if run(|@cmd).exitcode;
+}
+
 sub install (:$test,:$to-site, :$bindir, :%own-tools) {
+	# also when zef fails
+	LEAVE give-back-checkout() if $to-site;
     if $to-site {
 		"Installing to site".say
     }

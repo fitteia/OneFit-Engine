@@ -1,0 +1,32 @@
+use Test;
+use nqp;
+
+# A site install runs zef as root in the checkout: what it leaves there
+# (.precomp, lib/.precomp) must go back to the checkout's owner, or that
+# user's onefite-raku test stops on a .lock. Needs root, to make such files.
+
+unless nqp::p6box_i(nqp::stat($*TMPDIR.Str, nqp::const::STAT_EXISTS)) && qx{id -u}.trim eq '0' {
+    plan :skip-all('only root can make files of two owners');
+}
+plan 5;
+
+my $tmp = $*TMPDIR.add("OneFit-Engine-test-owner-$*PID");
+END { run 'rm', '-rf', ~$tmp if $tmp && $tmp.d }
+my $tree = $tmp.add('tree');
+$tree.add('lib/.precomp/AB').mkdir;
+$tree.add('lib/.precomp/AB/x.lock').spurt('');
+$tree.add('mine').spurt('');
+$tmp.add('outside').spurt('');
+$tmp.add('outside').symlink($tree.add('link'));
+run 'chown', '4321:4321', ~$tree;
+run 'chown', '1234:1234', ~$tree.add('mine');
+
+sub uid($f) { nqp::p6box_i(nqp::stat(~$f, nqp::const::STAT_UID)) }
+my $sub = $?FILE.IO.parent.parent.add('INSTALL').slurp.match(/^^ 'sub give-back-checkout' .*? \n '}' $$/).Str;
+my $script = $tmp.add('run.raku');
+$script.spurt: "use nqp; our \$SUDO = '';\n$sub\ngive-back-checkout('$tree');\n";
+is run($*EXECUTABLE, ~$script).exitcode, 0, 'runs';
+is uid($tree.add('lib/.precomp/AB/x.lock')), 4321, "root's lock goes to the checkout's owner";
+is uid($tree.add('lib/.precomp')), 4321, '... and its folder';
+is uid($tree.add('mine')), 1234, "a file of another user is left alone";
+is uid($tmp.add('outside')), 0, "a link's target outside the checkout too";

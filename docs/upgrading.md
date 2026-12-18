@@ -42,6 +42,10 @@ onefite upgrade --/default-extensions
 
 Use `onefite --help`/`onefite man` for the current signature.
 
+On a Mac run `onefite-raku upgrade`, without `sudo`: it asks for your
+password where it needs it. `-d` is for Linux with systemd; elsewhere it is
+ignored with a note, and the web service restarts in the background.
+
 ### Preserve source service settings
 
 `onefite-raku upgrade -d` invokes `INSTALL -d` and restarts

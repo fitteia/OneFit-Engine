@@ -165,6 +165,13 @@ else {
     copy $_, $m.add("t/{.basename}") for @t;
     my @me = dir(OFE-PATH ~ '/examples/command-line', test => /'.me' $/);
     copy $_, $m.add("examples/command-line/{.basename}") for @me;
+    # in an installed tree these files hold its path already: back to the
+    # placeholder that make set fills in
+    for $m.add('bin/onefite'), |dir($m.add('t')), |dir($m.add('examples/command-line')) -> $f {
+        my $text = $f.slurp;
+        my $fresh = $text.lines.map({ .contains('constant OFE-PATH') ?? .subst(OFE-PATH, '%OFE-PATH%') !! $_ }).join("\n") ~ "\n";
+        $f.spurt($fresh) if $fresh ne $text;
+    }
     my $p = run 'make', '-s', '-C', ~$m, 'set', "MROOT={$m}", :out, :err;
     my $err = $p.err.slurp(:close); $p.out.slurp(:close);
     is $p.exitcode, 0, 'make set: runs' or diag $err;

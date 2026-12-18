@@ -1,0 +1,73 @@
+use Test;
+use lib $?FILE.IO.parent.parent.add('lib').Str;
+
+# -d on a machine without systemctl (a Mac): service start and upgrade must
+# not stop on it (a Mac's upgrade ended with "sudo: systemctl: command not
+# found" and no web service) - they say so and go on in the background. A
+# copy of this tree, with a PATH of everything but systemctl; INSTALL is a
+# stand-in, and no port of a real service is used.
+
+plan 11;
+
+my $src = $?FILE.IO.parent.parent;
+my $tmp = $*TMPDIR.add("OneFit-Engine-test-no-systemd-$*PID");
+my $tree = $tmp.add('OneFit-Engine');
+$tree.mkdir; $tmp.add($_).mkdir for <path log home bin>;
+my $env-home = $tmp.add('home').Str;
+run 'cp', '-R', |<bin lib etc META6.json>.map({ ~$src.add($_) }), ~$tree;
+# an installed tree's bin/onefite holds that install's path, and would run
+# its INSTALL and stop its web service: this copy is its own root
+{
+    my $f = $tree.add('bin/onefite');
+    my $line = 'our constant OFE-PATH = "' ~ $tree ~ '";';
+    $f.spurt: $f.slurp.lines.map({ .starts-with('our constant OFE-PATH') ?? $line !! $_ }).join("\n") ~ "\n";
+    die 'the copy does not point at itself' unless $f.lines.grep($line) == 1;
+}
+$tree.add('INSTALL').spurt: "#!/bin/sh\necho \"INSTALL \$*\"\n";
+$tree.add('INSTALL').chmod(0o755);
+my $path = $tmp.add('path');
+for $*SPEC.path.map(*.IO).grep(*.d) -> $d {
+    for $d.dir.grep({ .basename ne 'systemctl' }) { try .absolute.IO.symlink($path.add(.basename)) unless $path.add(.basename).l }
+}
+nok $path.add('systemctl').e, 'a PATH without systemctl';
+
+my $port = (21000, 21010 ... 60000).first(-> $p {
+    my $s = try IO::Socket::INET.new(:listen, :localhost<127.0.0.1>, :localport($p)); .close with $s; $s.defined });
+my @pids;
+END { for @pids { my $ = run 'kill', '-9', $_, :err }; run 'rm', '-rf', ~$tmp if $tmp && $tmp.d }
+
+sub onefite(*@a) {
+    # this tree's modules, and the user's own (found through HOME otherwise)
+    my %env = %*ENV, PATH => ~$path, HOME => $env-home,
+        RAKULIB => ($tree.add('lib'), "inst#$*HOME/.raku", |(%*ENV<RAKULIB> // Empty)).join(',');
+    my $log = $tmp.add('out');
+    # to a file: the background service keeps a pipe open
+    my $p = run 'sh', '-c', 'exec "$@" > "$0" 2>&1 < /dev/null', ~$log, $*EXECUTABLE, ~$tree.add('bin/onefite'), |@a, :%env;
+    $p.exitcode, $log.slurp
+}
+# the service's own record, once it listens
+sub served() {
+    for ^60 {
+        my $f = $tmp.add('log').dir(test => / ^ 'web-service-' .* '.json' $ /).head;
+        if $f && $f.slurp ~~ / '"pid"' \s* ':' \s* (\d+) / {
+            my $pid = ~$0;
+            if $pid ne any(@pids) && (try IO::Socket::INET.new(:host<127.0.0.1>, :port($port))) { @pids.push: $pid; return True }
+        }
+        sleep 0.5;
+    }
+    False
+}
+
+my ($rc, $out) = onefite('service', 'start', '-d', "--port=$port");
+is $rc, 0, 'service start -d without systemd succeeds';
+like $out, / 'NOTE: -d is for Linux with systemd' /, '... says why -d is not used';
+unlike $out, / 'not found' /, '... calls no systemctl';
+ok served(), '... and the web service runs';
+
+($rc, $out) = onefite('upgrade', '-d', '--minuit=50');
+is $rc, 0, 'upgrade -d without systemd succeeds';
+like $out, / 'NOTE: -d is for Linux with systemd' /, '... says why -d is not used';
+like $out, / ^^ 'INSTALL ' \N* '--minuit=50' /, '... runs INSTALL';
+unlike $out, / ^^ 'INSTALL ' \N* ' -d ' /, '... without -d';
+unlike $out, / 'not found' /, '... calls no systemctl';
+ok served(), '... and the web service is back on its port';
