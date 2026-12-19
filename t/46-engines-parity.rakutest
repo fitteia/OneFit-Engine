@@ -15,7 +15,8 @@ $*OUT.out-buffer = False;   # each result seen as it comes, also through a pipe
 #
 # The programs: ONEFITE_TEST_BIN, ONEFITE_GO_BIN and ONEFITE_GUI_BIN, or
 # onefite-rakupp, onefite-go and onefite-gui where they are installed. One
-# that is missing is said and skipped. ONEFITE_PARITY_KEEP=1 keeps the folder.
+# that is missing is said and skipped. OFE_PATH configures OFE-Go only.
+# ONEFITE_PARITY_KEEP=1 keeps the folder.
 
 plan :skip-all('slow: run with "onefite-raku test parity", or set ONEFITE_PARITY=1') unless %*ENV<ONEFITE_PARITY>;
 
@@ -58,8 +59,10 @@ my %base = %*ENV;
 sub env-of(Str $who) { my $h = $tmp.add("home-$who"); $h.mkdir; %( |%base, HOME => ~$h ) }
 
 # OFE-GUI takes one program, so this tree's command line is one
+sub shell-quote(Str $arg) { "'" ~ $arg.subst("'", "'\\''", :g) ~ "'" }
 my $raku = $tmp.add('onefite-this-tree');
-$raku.spurt: "#!/bin/sh\nexec '$*EXECUTABLE' '-I$tree/lib' '$tree/bin/onefite' '--ofe-path=$root' \"\$@\"\n";
+my $raku-command = ($*EXECUTABLE.Str, "-I$tree/lib", "$tree/bin/onefite", "--ofe-path=$root").map(&shell-quote).join(' ');
+$raku.spurt: "#!/bin/sh\nexec $raku-command \"\$@\"\n";
 $raku.chmod(0o755);
 
 my %bin = raku => ~$raku;
@@ -72,11 +75,33 @@ my atomicint $id = 0;
 sub next-id() { ++⚛$id }
 sub output(Str $who, *@args, :$cwd = ~$tmp) {
     my $o = $tmp.add("out-$who-{next-id()}");
+    my $started = now;
     my $p = run 'timeout', '300', %bin{$who}, |@args, :$cwd, env => env-of($who), :in(open('/dev/null')),
         :out(open("$o", :w)), :err(open("$o.err", :w));
+    my $seconds = now - $started;
     my ($out, $err) = slurp("$o", :enc<utf8-c8>), slurp("$o.err", :enc<utf8-c8>);
     unlink "$o", "$o.err";
-    $p.exitcode, $out, $err
+    $p.exitcode, $out, $err, $seconds
+}
+
+# Homebrew puts the executable in the Cellar and builds the engine under var.
+# Give the same Go launcher to the CLI tests and the GUI subprocess.
+if $go {
+    my $installed-root = $go.IO.resolve.parent.parent;
+    my $cellar = $installed-root.parent.parent;
+    my $brew-root = $cellar.basename eq 'Cellar' && $installed-root.parent.basename eq 'onefite-go'
+        ?? $cellar.parent.add('var/onefite-go').Str !! '';
+    my $configured-root = %*ENV<OFE_PATH> // '';
+    my $go-root = ($configured-root, $brew-root).first({
+        .chars && .IO.add('etc/OFE/default/makefile').f
+    });
+    with $go-root {
+        my $launcher = $tmp.add('onefite-go');
+        my ($exe, $path) = (~$go, .IO.absolute.Str).map(&shell-quote);
+        $launcher.spurt: "#!/bin/sh\nOFE_PATH=$path exec $exe \"\$@\"\n";
+        $launcher.chmod(0o755);
+        %bin<go> = ~$launcher;
+    }
 }
 
 # ---- who is who --------------------------------------------------------------
@@ -86,10 +111,12 @@ for @engines -> $e {
     my ($rc, $v) = output($e, '--version');
     ok $rc == 0 && $v ~~ %says{$e} && ($e ne 'raku' || $v !~~ %says<rakupp>),
         "%title{$e} is %bin{$e}: {$v.lines.first(*.chars) // '?'}" or diag $v;
-    %root{$e} = $e eq 'go'
-        ?? ($v ~~ / ' in ' ('/' \N+) / ?? (~$0).trim !! '')
-        !! output($e, 'path', '--src')[1].trim.lines.tail.IO.parent(0).Str;
-    ok %root{$e} && %root{$e}.IO.d, "... its engine root: %root{$e}";
+    my ($path-status, $path-out, $path-err) = output($e, 'path', '--src');
+    my $path = $path-out.trim.lines.tail // '';
+    my $valid = $path-status == 0 && $path.chars && $path.IO.d
+        && ($e ne 'go' || $path.IO.add('etc/OFE/default/makefile').f);
+    %root{$e} = $path.IO.resolve.Str if $valid;
+    ok $valid, "... its engine root: $path" or diag $path-err || 'engine files not found';
 }
 is %root.values.unique.elems, +@engines, 'every program has an engine root of its own';
 skip("$_ is not installed: not compared") for <rakupp go>.grep({ !%bin{$_} }).map({ %title{$_} });
@@ -124,6 +151,13 @@ if $florence.f {
 }
 else { skip "the Florence reference fit: no $florence (the extension's sources)" }
 
+my $api-fits = @fits.elems;
+my $p96 = $tree.add('t/12/p96.json');
+if $p96.f {
+    $p96.copy($data.add('p96.json'));
+    @fits.push: { name => 'p96 saved hybrid', data => 'p96.json', saved => True, hybrid => True };
+}
+
 # A saved result as the numbers to compare
 sub result(IO::Path $f) {
     return Nil unless $f.f;
@@ -151,42 +185,70 @@ sub differs(%a, %b) {
     }
     @d
 }
-sub shown(%r) { (%r<par>.head(4).map({ "{.<name>}={.<value>}" }), "chi2={%r<chi2>.join(',')}", %r<status>.head // '').flat.join(' ') }
-
 my @mine;   # this tree's results, what every other is compared with
-sub check($i, %r, Str $how, Bool :$first = False) {
+sub differences($i, %r) {
+    return ('no fit result',) unless %r<par> && %r<chi2>;
+    @mine[$i] ?? differs(@mine[$i], %r) !! ('no result of this tree to compare with',)
+}
+sub check($i, %r, Str $how, Numeric $seconds) {
     my %f = @fits[$i];
-    unless %r<par> && %r<chi2> { flunk "$how, %f<name>: a result"; return }
-    if $first {
-        @mine[$i] = %r;
-        pass "$how, %f<name>: {shown(%r)}";
-        return
+    my @d = differences($i, %r);
+    my $timing = sprintf '(%.2f s)', $seconds;
+    ok !@d, "$how, %f<name>: as {%title<raku>}'s command line $timing" or diag @d.join("\n");
+}
+
+sub check-together(Int $i, Str $route, &fit, Bool :$reference = False) {
+    my %f = @fits[$i];
+    my $start = Promise.new;
+    my @jobs = @engines.map(-> $e { start { await $start; fit($e) } }).eager;
+    $start.keep;
+    my @runs = @jobs.map({ await $_ }).eager;
+    @mine[$i] = @runs[0]<r> if $reference;
+    my @errors;
+    for @runs -> %run {
+        my $name = %title{%run<engine>};
+        my %r = %run<r>;
+        if %run<rc> {
+            @errors.push: "$name exited %run<rc>\n" ~ %run<err>.lines.tail(5).join("\n");
+        }
+        unless %r<par> && %r<chi2> {
+            @errors.push: "$name returned no fit result" ~ (%run<said> ?? "\n" ~ %run<said>.lines.tail(12).join("\n") !! '');
+            next
+        }
+        unless $reference && %run<engine> eq 'raku' {
+            @errors.append: differences($i, %r).map({ "$name: $_" });
+        }
+        if $reference {
+            with %f<true> -> %true {
+                for %r<par>.grep({ %true{.<name>}:exists && abs(.<value> - %true{.<name>}) > 3 * .<err> }) {
+                    @errors.push: "$name: {.<name>} = {.<value>} +- {.<err>}, expected {%true{.<name>}}";
+                }
+            }
+            with %f<chi2> {
+                @errors.push: "$name: chi2 {%r<chi2>.head}, expected $_" unless near($_, %r<chi2>.head // 0, 0.002);
+            }
+        }
     }
-    my @d = @mine[$i] ?? differs(@mine[$i], %r) !! ("no result of this tree to compare with",);
-    ok !@d, "$how, %f<name>: as {%title<raku>}'s command line" or diag @d.join("\n");
+    my $timings = @runs.map({ sprintf '%s %.2f s', %title{.<engine>}, .<seconds> }).join(' | ');
+    ok !@errors, "$route %f<name> | $timings" or diag @errors.join("\n");
 }
 
 # ---- 1. the command line -------------------------------------------------------
-my @jobs;
-for ^@fits -> $i { for @engines -> $e { @jobs.push: %( :$i, :$e ) } }
+say '# Shared fit timings are elapsed seconds with the listed engines running concurrently.';
 my $cli = $tmp.add('cli'); $cli.mkdir;
-my @done = @jobs.hyper(:batch(1), :degree(3 min $*KERNEL.cpu-cores)).map(-> %t {
-    my %f = @fits[%t<i>];
-    my $dir = $cli.add("%t<i>-%t<e>"); $dir.mkdir;
-    $data.add(%f<data>).copy($dir.add(%f<data>));
-    my ($rc, $out, $err) = output(%t<e>, 'fit', %f<model>, %f<data>, '--no-plot', "--fit-methods=$fm", '--num=100', '--SymbSize=1.0',
-        |('--global' if %f<global>), |('--hybrid' if %f<hybrid>), '--save-to=r.json', :cwd(~$dir));
-    %( |%t, :$rc, err => $err, r => ((try result($dir.add('r.json'))) // %()) )
-});
-for @done -> %d {
-    my %f = @fits[%d<i>];
-    diag "exit %d<rc>\n" ~ %d<err>.lines.tail(5).join("\n") if %d<rc> != 0;
-    check(%d<i>, %d<r>, "%title{%d<e>} command line", :first(%d<e> eq 'raku'));
-    with %f<true> -> %true {
-        my @off = (%d<r><par> // ()).grep({ %true{.<name>}:exists && abs(.<value> - %true{.<name>}) > 3 * .<err> });
-        ok %d<r><par> && !@off, "... the known answers, within 3 errors" or diag @off.map({ "{.<name>} = {.<value>} +- {.<err>}, true {%true{.<name>}}" }).join("\n");
+for @fits.kv -> $i, %f {
+    for @engines -> $e {
+        my $dir = $cli.add("$i-$e"); $dir.mkdir;
+        $data.add(%f<data>).copy($dir.add(%f<data>));
     }
-    with %f<chi2> { ok near($_, %d<r><chi2>.head // 0, 0.002), "... the reference chi2 $_" or diag %d<r><chi2>.raku }
+    my @input = %f<saved> ?? (%f<data>, '--fit-methods=simp scan min') !!
+        (%f<model>, %f<data>, "--fit-methods=$fm", '--num=100', '--SymbSize=1.0');
+    check-together($i, 'CLI', -> $engine {
+        my $dir = $cli.add("$i-$engine");
+        my ($rc, $out, $err, $seconds) = output($engine, 'fit', |@input, '--no-plot',
+            |('--global' if %f<global>), |('--hybrid' if %f<hybrid>), '--save-to=r.json', :cwd(~$dir));
+        %( :$engine, :$rc, :$seconds, :$err, r => ((try result($dir.add('r.json'))) // %()) )
+    }, :reference);
 }
 
 # ---- HTTP, with curl -----------------------------------------------------------
@@ -220,30 +282,32 @@ sub wait-for(&ready, $seconds = 90) {
     Nil
 }
 
-# ---- 2. OFE-GUI, /api/run, each engine in turn -----------------------------------
+# ---- 2. OFE-GUI, /api/run -------------------------------------------------------
 if $gui {
     my $port = free-port($next-port);
     my $base = "http://127.0.0.1:$port";
     my %g = serve($gui, env-of('gui'), "-addr=127.0.0.1:$port", "-onefite=%bin<raku>", '-no-open', '-no-update-notice', "-job-dir={$tmp.add('gui-jobs')}");
     if wait-for({ status("$base/api/config") eq '200' }) {
-        for ^@fits -> $i {
+        for ^$api-fits -> $i {
             my %f = @fits[$i];
-            for @engines -> $e {
-                my $dir = $tmp.add("gui-$i-$e"); $dir.mkdir;
+            check-together($i, 'GUI', -> $engine {
+                my $dir = $tmp.add("gui-$i-$engine"); $dir.mkdir;
                 $data.add(%f<data>).copy($dir.add(%f<data>));
                 # noBwrap: the GUI's sandbox shows a fit the installed engines only
                 my %rq = mode => 'function', function => %f<model>, dataFiles => [~$dir.add(%f<data>)], workFolder => ~$dir,
-                    binary => %bin{$e}, noBwrap => $e eq 'raku', noPlot => True, fitMethods => $fm, num => 100, symbSize => '1.0',
+                    binary => %bin{$engine}, noBwrap => $engine eq 'raku', noPlot => True, fitMethods => $fm, num => 100, symbSize => '1.0',
                     global => so(%f<global>), hybrid => so(%f<hybrid>), saveTo => ~$dir.add('r.json');
-                my $answer = curl('-H', 'Content-Type: application/json', '--data-binary', to-json(%rq), "$base/api/run");
+                my $request = to-json(%rq);
+                my $started = now;
+                my $answer = curl('-H', 'Content-Type: application/json', '--data-binary', $request, "$base/api/run");
                 my $id = (try from-json($answer)<jobID id>.first(*.defined)) // '';
                 my $said = $id ?? curl('-N', "$base/api/jobs/$id/stream") !! $answer;   # ends when the fit does
+                my $seconds = now - $started;
                 # its last event names the saved file
                 my $saved = (try from-json($said.lines.grep(*.starts-with('data: {')).tail.substr(6))<saveTo>) // '';
                 my %r = ($saved && (try result($saved.IO))) || %();
-                check($i, %r, "OFE-GUI with {%title{$e}}");
-                diag $said.lines.tail(12).join("\n") unless %r<par>;
-            }
+                %( :$engine, :$seconds, :$said, :%r )
+            });
         }
     }
     else { flunk 'OFE-GUI starts'; diag %g<text>() }
@@ -261,16 +325,18 @@ sub start-web(Str $e, Int $port) {
     %s<up> = so %s<port> && wait-for({ status("%s<url>/") eq '200' });
     %s
 }
-sub web-fit($i, %s) {
+sub check-web-fit($i, %s, Str $how) {
     my %f = @fits[$i];
     my $out = $tmp.add("web-{next-id()}.json");
     # --form-string: curl reads "@", "<" and ";" in a plain -F value
+    my $started = now;
     my $code = curl('-o', ~$out, '-w', '%{http_code}', '-F', 'file=@' ~ $data.add(%f<data>), '--form-string', "function=%f<model>",
         '--form-string', "fit-methods=$fm", '--form-string', 'download=json', '--form-string', 'no-plot=yes',
         |(<--form-string global=yes> if %f<global>), |(<--form-string hybrid=yes> if %f<hybrid>), "%s<url>/fit");
+    my $seconds = now - $started;
     my %r = (try result($out)) // %();
+    check($i, %r, $how, $seconds);
     diag "HTTP $code: " ~ ($out.e ?? $out.slurp(:enc<utf8-c8>).lines.head(5).join("\n") !! '') unless %r<par>;
-    %r
 }
 if $rakupp {
     my $asked = free-port($next-port + 5000);
@@ -283,7 +349,7 @@ if $rakupp {
     for raku => %raku, rakupp => %pp -> (:key($e), :value(%s)) {
         like output($e, 'doctor')[1], / 'web service' \N+ 'on 127.0.0.1:' $(%s<port>) >> /, "{%title{$e}}'s doctor names its own service's port";
         is output($e, 'service', 'PID')[1].trim, ~(%s<proc>.pid.result // ''), "... and its process" if $e eq 'rakupp';
-        check($_, web-fit($_, %s), "{%title{$e}} web service") for ^@fits;
+        check-web-fit($_, %s, "{%title{$e}} web service") for ^$api-fits;
     }
     for '/list', '/help/BPP', '/help/BPP/parameters' -> $path {
         # JSON keys come in any order: line by line, sorted
@@ -316,8 +382,8 @@ if $rakupp {
         is status("%o<url>/"), '200', "... {%title{$other}} still answers on port %o<port>";
         my %again = start-web($e, %s<port>);
         ok %again<up> && %again<port> == %s<port>, "... {%title{$e}} starts again on its port %s<port>" or diag %again<text>();
-        check(0, web-fit(0, %again), "{%title{$e}} web service, restarted");
-        check(0, web-fit(0, %o), "{%title{$other}} web service, never stopped");
+        check-web-fit(0, %again, "{%title{$e}} web service, restarted");
+        check-web-fit(0, %o, "{%title{$other}} web service, never stopped");
         ok !%o<done>, "... the same process, $pid";
         %s = %again;
     }

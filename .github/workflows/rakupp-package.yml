@@ -64,8 +64,8 @@ jobs:
         run: |
           previous="$RUNNER_TEMP/previous"
           mkdir "$previous"
-          base=https://github.com/fitteia/OneFit-Engine/releases/download/1.3.3
-          asset="onefite-rakupp_1.3.3_${ARCH}.deb"
+          base=https://github.com/fitteia/OneFit-Engine/releases/download/1.3.4
+          asset="onefite-rakupp_1.3.4_${ARCH}.deb"
           curl -fsSL --retry 2 "$base/$asset" -o "$previous/$asset"
           curl -fsSL --retry 2 "$base/onefite-rakupp_${ARCH}.sha256" -o "$previous/SHA256SUMS"
 
@@ -77,7 +77,7 @@ jobs:
             fi
             docker run --rm --network none --volume "$PWD/artifact:/out:ro" \
               "${previous_mount[@]}" --env "NATIVE_VERSION=$OFE_RAKUPP_RELEASE" \
-              --env CHECK_PACKAGED_ALIASES=1 --env CONFIGURE_PACKAGE=1 --env PREVIOUS_VERSION=1.3.3 \
+              --env CHECK_PACKAGED_ALIASES=1 --env CONFIGURE_PACKAGE=1 --env PREVIOUS_VERSION=1.3.4 \
               --volume "$PWD/packaging/rakupp/smoke-preview.sh:/smoke-preview.sh:ro" \
               --volume "$PWD/packaging/rakupp/smoke-native.sh:/smoke-native.sh:ro" \
               ofe-rakupp-package-test sh /smoke-preview.sh
@@ -117,12 +117,12 @@ jobs:
           brew tap fitteia/ofe https://github.com/fitteia/OneFit-Engine-Releases.git
           brew trust --formula fitteia/ofe/onefite-rakupp
           tap=$(brew --repository fitteia/ofe)
-          git -C "$tap" fetch origin tag suite-0.9.13
-          git -C "$tap" checkout --detach suite-0.9.13
+          git -C "$tap" fetch origin tag suite-0.9.14
+          git -C "$tap" checkout --detach suite-0.9.14
           formula="$tap/Formula/onefite-rakupp.rb"
-          sed -i '' -e 's|OneFit-Engine-Releases/releases/download/suite-0.9.13/|OneFit-Engine/releases/download/1.3.3/|' "$formula"
+          sed -i '' -e 's|OneFit-Engine-Releases/releases/download/suite-0.9.14/|OneFit-Engine/releases/download/1.3.4/|' "$formula"
           brew install fitteia/ofe/onefite-rakupp
-          ofepp --version | grep -F 'OneFit-Engine version: 1.3.3'
+          ofepp --version | grep -F 'OneFit-Engine version: 1.3.4'
           archive="$RUNNER_TEMP/ofe-artifacts/onefite-rakupp-$OFE_RAKUPP_RELEASE-darwin-arm64.tar.gz"
           sha=$(shasum -a 256 "$archive" | awk '{print $1}')
           sed -i '' -E \
@@ -133,6 +133,46 @@ jobs:
           brew test fitteia/ofe/onefite-rakupp
           bash packaging/rakupp/smoke-native.sh "$(brew --prefix)/var/onefite-rakupp" \
             "$OFE_RAKUPP_RELEASE" "$(brew --prefix onefite-rakupp)/share/onefite-rakupp/build-info.txt"
+      - name: Run both parity suites on Apple Silicon
+        shell: bash
+        run: |
+          brew install rakudo coreutils poppler ffmpeg
+          brew trust --formula fitteia/ofe/onefite-go
+          brew trust --formula fitteia/ofe/onefite-go-gui
+          brew install fitteia/ofe/onefite-go-gui
+
+          zef_source="$RUNNER_TEMP/zef-source"
+          git clone --quiet --depth 1 --branch v1.1.4 https://github.com/ugexe/zef.git "$zef_source"
+          raku "-I$zef_source" "$zef_source/bin/zef" install --/test --to=home \
+            Cro::HTTP::Router Pod::To::Man
+
+          brew_prefix=$(brew --prefix)
+          engine="$brew_prefix/var/onefite-rakupp"
+          parity="$RUNNER_TEMP/ofe-parity"
+          reference="$parity/OneFit-Engine"
+          mkdir -p "$reference"
+          git archive HEAD | tar -xf - -C "$reference"
+          ln -s "$engine/src/c-code" "$parity/C"
+          ln -s "$engine/src/minuit" "$parity/minuit"
+          ln -s "$engine/bin" "$parity/bin"
+          ln -s "$engine/include" "$reference/include"
+          for file in "$engine"/lib/*; do
+            if [[ -f $file ]]; then
+              ln -s "$file" "$reference/lib/${file##*/}"
+            fi
+          done
+          cp -R "$engine/etc/." "$reference/etc/"
+
+          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$engine/bin:$PATH"
+          export ONEFITE_PARITY=all OFE_PATH="$brew_prefix/var/onefite-go"
+          export ONEFITE_TEST_BIN="$(brew --prefix onefite-rakupp)/libexec/onefite-rakupp"
+          export ONEFITE_GO_BIN="$brew_prefix/bin/onefite-go"
+          export ONEFITE_GUI_BIN="$brew_prefix/bin/onefite-gui"
+          cd "$reference"
+          raku -Ilib t/45-rakupp-parity.rakutest | tee "$RUNNER_TEMP/ofe-artifacts/parity-45.log"
+          raku -Ilib t/46-engines-parity.rakutest | tee "$RUNNER_TEMP/ofe-artifacts/parity-46.log"
+          grep -Eq '^ok [0-9]+ - CLI p96 saved hybrid \| OFE-Raku .* \| OFE-Rakupp .* \| OFE-Go ' \
+            "$RUNNER_TEMP/ofe-artifacts/parity-46.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: onefite-rakupp-${{ needs.version.outputs.tag }}-darwin-arm64

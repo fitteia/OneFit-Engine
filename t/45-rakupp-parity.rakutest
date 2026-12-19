@@ -44,6 +44,7 @@ $tree.add('etc/OFE/default/aliases.json').copy($root.parent.add('etc/aliases.jso
 my %prog =
     raku   => [$*EXECUTABLE.Str, "-I$tree/lib", "$tree/bin/onefite", "--ofe-path=$root"],
     rakupp => [$bin];
+my %version;
 my %home;
 for <raku rakupp> { %home{$_} = $tmp.add("home-$_"); %home{$_}.mkdir }
 my %base = %*ENV;
@@ -171,17 +172,23 @@ sub plain(Str $text is copy, Str $who, IO::Path $dir --> Str) {
     for @roots { $text .= subst($_, 'ROOT', :g) }
     $text .= subst(~%home{$who}, 'HOME', :g);
     my @lines;
+    my @printed = $text.lines.map({
+        .contains('onefite') ?? .subst(/ \S* [ 'onefite-rakupp' | 'bin/onefite' | 'onefite-raku++' ] >> /, 'onefite', :g) !! $_
+    });
+    my $synopsis = / ^ \h+ 'onefite ' /;
+    my $usage = @printed.first(* eq 'Usage:', :k);
+    my $last-synopsis = @printed.first(* ~~ $synopsis, :k, :end);
     # each interpreter writes a usage's descriptions of arguments and options
-    # itself: Rakudo leaves out those that several commands share, Rakupp
-    # repeats them
-    my $usage = $text.contains(/ ^^ 'Usage:' /);
-    for $text.lines -> $l is copy {
-        next if $usage && $l ~~ / ^ \s+ [ '-' ** 1..2 <[a..zA..Z]> | '['? '<' <-[>]>+ '>' ] /;
+    # itself. A description can also continue on a line between two synopses.
+    for @printed.kv -> $i, $l is copy {
+        if $usage.defined && $i > $usage {
+            next if $last-synopsis.defined && $i < $last-synopsis && $l !~~ $synopsis;
+            next if $l ~~ / ^ \h+ [ '-' ** 1..2 <[a..zA..Z]> | '['? '<' <-[>]>+ '>' ] /;
+        }
         # most lines are numbers: only those with one of these words need a look
         next if $l.contains(any('Compile time:', 'Total execution time', '"elapsed"', 'wrote MANIFEST'));
         # the compiler's command lines: options and folders of each install
         next if $l.contains('cc -') && $l ~~ / ^ \s* [ gcc | cc | clang | g\+\+ ] \S* \s /;
-        $l .= subst(/ \S* [ 'onefite-rakupp' | 'bin/onefite' | 'onefite-raku++' ] >> /, 'onefite', :g) if $l.contains('onefite');
         # a message's place in the program, and each interpreter's own warnings
         next if $l.contains(any('OneFit-Engine version:', 'Use of uninitialized value', 'Actually thrown at', '.\\" source:'));
         next if $l ~~ / ^ \s+ 'in ' [ block | sub | method | regex | any ] >> /;
@@ -229,7 +236,15 @@ sub content(IO::Path $f, $who, $dir) {
         # plotting scratch under a fixed name: that of the block that ended last
         || $f.basename eq any('gnu0.dat', 'gnu0.da_');
     my $text = (try $f.slurp) // return Nil;
-    if $f.extension.lc eq 'json' { with (try from-json($text)) { return canon($_, $who, $dir) } }
+    if $f.extension.lc eq 'json' {
+        with (try from-json($text)) -> $json {
+            if $f.basename eq 'batch.json' && $json ~~ Associative && %version{$who}.defined
+                && ($json<engine> // '') eq "onefite-raku %version{$who}" {
+                $json<engine> = 'onefite-raku ENGINE-VERSION';
+            }
+            return canon($json, $who, $dir);
+        }
+    }
     # a .sav is KEY=value with %XX for anything else
     if $f.extension.lc eq 'sav' {
         return $text.lines.map({
@@ -271,8 +286,16 @@ sub first-difference(Str $a, Str $b) {
 }
 
 # what a command prints: JSON by value; a list with JSON in it by its lines
-sub said(Str $text, $who, $dir) {
-    with (try from-json($text)) { return canon($_, $who, $dir) if $_ ~~ Associative | Positional }
+sub said(Str $text, $who, $dir, :$inversion) {
+    with (try from-json($text)) -> $json {
+        # Solve results identify their producer. Compare the rest of the
+        # response once the producer version matches that engine's --version.
+        if $inversion && $json ~~ Associative && $json<engine> ~~ Associative
+            && %version{$who}.defined && ($json<engine><version> // '') eq %version{$who} {
+            $json<engine><version> = 'ENGINE-VERSION';
+        }
+        return canon($json, $who, $dir) if $json ~~ Associative | Positional;
+    }
     my $t = plain($text, $who, $dir);
     $t ~~ / ^^ \s* '"' \N+ '",' $$ / ?? $t.lines.map(*.subst(/ ',' $ /, '')).sort.join("\n") !! $t
 }
@@ -287,9 +310,12 @@ sub run-case(%c, $who, IO::Path $dir) {
     for %c<commands>.list -> @args {
         my $n = +@said;
         my ($o, $e) = ("$dir.out$n", "$dir.err$n");
+        my $started = now;
         my $p = run 'timeout', '300', |%prog{$who}, |@args, :cwd(~$dir), env => env-of($who),
             :in(open('/dev/null')), :out(open($o, :w)), :err(open($e, :w));
-        @said.push: %( exit => $p.exitcode, out => said(slurp($o, :enc<utf8-c8>), $who, $dir), err => plain(slurp($e, :enc<utf8-c8>), $who, $dir) );
+        my $seconds = now - $started;
+        my $out = said(slurp($o, :enc<utf8-c8>), $who, $dir, :inversion(@args[0] eq 'inverse-laplace'));
+        @said.push: %( exit => $p.exitcode, :$seconds, :$out, err => plain(slurp($e, :enc<utf8-c8>), $who, $dir) );
     }
     @said
 }
@@ -325,11 +351,14 @@ sub compare(%c, $i) {
         $numbers++;
         @wrong.push: "$f, " ~ first-difference($a, $b // '') unless same($a, $b // '');
     }
-    %( :@wrong, :$numbers, codes => %said<raku>.map(*<exit>).join(',') )
+    my $timings = sprintf ', OFE-Raku %.2f s, OFE-Rakupp %.2f s',
+        %said<raku>.map(*<seconds>).sum, %said<rakupp>.map(*<seconds>).sum;
+    %( :@wrong, :$numbers, :$timings, codes => %said<raku>.map(*<exit>).join(',') )
 }
 
 # each program once alone first: Rakudo compiles its modules a single time
 my %v = <raku rakupp>.map(-> $w { $w => run(|%prog{$w}, '--version', :out, :err, env => env-of($w)).out.slurp(:close).lines.first(/version/) // '?' });
+%version = %v.map({ .key => (.value ~~ / 'OneFit-Engine version: ' (\S+) / ?? ~$0 !! Nil) });
 diag "onefite-raku:   %v<raku> ($tree)\nonefite-rakupp: %v<rakupp> ($bin)";
 
 my @only = (%*ENV<ONEFITE_PARITY> // '').split(',').grep({ .chars && $_ ne any('all', '1') });
@@ -342,17 +371,15 @@ my $next = 0;
 sub start-one() {
     my $i = $next++;
     @running.push: start {
-        my $from = now;
-        my %r = (try compare(@cases[$i], $i)) // %( wrong => ["the comparison itself failed: $!"], numbers => 0, codes => '' );
-        %r<seconds> = (now - $from).round(0.1);
-        %r
+        (try compare(@cases[$i], $i)) // %( wrong => ["the comparison itself failed: $!"], numbers => 0, codes => '' );
     };
 }
 start-one() for ^min(4, $*KERNEL.cpu-cores, +@cases);
 for ^@cases -> $i {
     my %r = await @running[$i];
     start-one() if $next < @cases;
-    ok !%r<wrong>, "@cases[$i]<name>: the same (exit %r<codes>, %r<numbers> files compared, %r<seconds> s)"
+    my $timings = %r<timings> // '';
+    ok !%r<wrong>, "@cases[$i]<name>: the same (exit %r<codes>, %r<numbers> files compared$timings)"
         or diag %r<wrong>.head(6).join("\n") ~ (%r<wrong> > 6 ?? "\n... and {%r<wrong> - 6} more" !! '');
 }
 diag "$rounded numbers differ in their seventh digit or later" if $rounded;
