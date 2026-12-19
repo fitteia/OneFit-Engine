@@ -5,6 +5,12 @@ graphs, mixed/hybrid behavior, and optional post-install integration.
 
 ## Installed CLI tests
 
+The Debian and Apple Silicon OFEpp packages run a small linear fit with
+`ofepp test` or `onefite-rakupp test fit`. The command checks the fitted
+parameters in a temporary directory.
+
+The following source tests run through OFE-Raku.
+
 List available tests:
 
 ```bash
@@ -34,7 +40,8 @@ onefite-raku test parity
 
 runs the same fits through OFE-Raku, OFE-Rakupp and OFE-Go and compares what
 they give; about 10 minutes. `onefite-rakupp test parity` and
-`onefite-go test parity` start the same comparison.
+`onefite-go test parity` start the same comparison and require
+`onefite-raku` on PATH.
 
 The suite produces one numbered stream. Compatible CLI cases run concurrently
 on the available engines, and each row shows the elapsed time for every engine

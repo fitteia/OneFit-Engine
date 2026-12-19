@@ -25,6 +25,8 @@ test "$("$cli" path --src)" = "$root"
 mkdir 'alternate root'
 test "$("$cli" path --src --ofe-path "$work/alternate root")" = "$work/alternate root"
 test "$("$cli" inverse-laplace --protocol-version)" = 5
+test "$("$cli" test list)" = $'fit\nparity'
+"$cli" test | grep -Fx 'onefite-rakupp: linear test fit passed'
 grep -Fq 'RAKUPP-EXE-MANIFEST' "$3"
 sed -n 's/^RAKUPP-EXE-MANIFEST //p' "$3" | jq -e '.mode == "native"' >/dev/null
 
