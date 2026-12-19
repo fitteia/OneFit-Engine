@@ -1,28 +1,27 @@
 use Test;
 use JSON::Fast;
+use lib $?FILE.IO.parent.add('lib').Str;
+use FitParity;
+use EngineParity;
 $*OUT.out-buffer = False;   # each result seen as it comes, also through a pipe
 
-# onefite-rakupp against this tree's onefite under Rakudo: the same command,
-# on the same data, must give the same result - the exit code, what it
-# prints, the files it leaves and every number in them. The two run the same
-# source in different interpreters, so no test of one shows the other right.
+# One parity run. Raku and Rakupp compare detailed CLI artifacts.
+# Go compares the shared CLI results and supported output formats.
+# GUI, service, and Florence checks continue the same TAP numbering.
 #
-#   onefite-raku test parity          (this and t/46), or
-#   ONEFITE_PARITY=all prove6 -v -Ilib t/45-rakupp-parity.rakutest
-#
-# ONEFITE_PARITY=WORD[,WORD] instead of all: only the cases whose name
-# contains one. ONEFITE_TEST_BIN: the onefite-rakupp to compare (default:
-# the installed one).
-# ONEFITE_PARITY_KEEP=1 leaves the two sets of folders for a look.
+# ONEFITE_PARITY=WORD[,WORD] selects matching CLI cases instead of the full
+# run. ONEFITE_TEST_BIN, ONEFITE_GO_BIN and ONEFITE_GUI_BIN select executables.
+# ONEFITE_PARITY_KEEP=1 preserves the test folders.
 #
 # Not here, as they act on the installation itself: upgrade, uninstall,
 # doctor (t/37-39), service start/stop and --define-alias. mp4 is not
 # compared (ffmpeg's output is dated).
 
 plan :skip-all('slow: run with "onefite-raku test parity", or set ONEFITE_PARITY=all') unless %*ENV<ONEFITE_PARITY>;
-my $bin = %*ENV<ONEFITE_TEST_BIN>
-    // (|$*SPEC.path, '/usr/bin', '/opt/homebrew/bin').map({ .IO.add('onefite-rakupp') }).first({ .f && .x }).?absolute // '';
-plan :skip-all('onefite-rakupp is not installed (or set ONEFITE_TEST_BIN)') unless $bin && $bin.IO.x;
+my $bin = installed('ONEFITE_TEST_BIN', 'onefite-rakupp', '/usr/bin/onefite-rakupp', '/opt/homebrew/bin/onefite-rakupp');
+my $go = installed('ONEFITE_GO_BIN', '/opt/onefite-go/bin/onefite', 'onefite-go', '/opt/homebrew/bin/onefite-go');
+my $go-root = $go ?? go-engine-root($go.IO) !! Nil;
+my %titles = raku => 'OFE-Raku', rakupp => 'OFE-Rakupp', go => 'OFE-Go';
 
 my $tree = $*PROGRAM.absolute.IO.parent.parent;
 my $t = $tree.add('t');
@@ -43,16 +42,21 @@ $tree.add('etc/OFE/default/aliases.json').copy($root.parent.add('etc/aliases.jso
 
 my %prog =
     raku   => [$*EXECUTABLE.Str, "-I$tree/lib", "$tree/bin/onefite", "--ofe-path=$root"],
-    rakupp => [$bin];
+    |(rakupp => [$bin] if $bin),
+    |(go => [$go] if $go);
 my %version;
 my %home;
-for <raku rakupp> { %home{$_} = $tmp.add("home-$_"); %home{$_}.mkdir }
+for %prog.keys { %home{$_} = $tmp.add("home-$_"); %home{$_}.mkdir }
 my %base = %*ENV;
 %base<ONEFITE_TEST_BIN>:delete;
 %base<RAKULIB> = ("inst#$*HOME/.raku", |(%*ENV<RAKULIB> // Empty)).join(',');
-sub env-of($who) { %( |%base, HOME => ~%home{$who} ) }
+sub env-of($who) {
+    my %env = |%base, HOME => ~%home{$who};
+    %env<OFE_PATH> = $go-root if $who eq 'go' && $go-root;
+    %env
+}
 
-my $pkg-root = run($bin, 'path', '--src', :out, :err, env => env-of('rakupp')).out.slurp(:close).lines.tail // '';
+my $pkg-root = $bin ?? (run($bin, 'path', '--src', :out, :err, env => env-of('rakupp')).out.slurp(:close).lines.tail // '') !! '';
 
 # ---- the data ---------------------------------------------------------------
 my %data =
@@ -136,18 +140,18 @@ case 'batch jobs file',   ['linear.dat', 'other.dat', 'aliases.json', 'jobs.txt'
 # the saved fits of the module tests (their fits run under Rakudo alone there)
 case "saved $_[0]/$_[1]", ["$_[0]/"], ('fit', $_[1], '--no-plot', $fm, '--save-to=r.json')
     for <1 test1.sav>, <2 test2.sav>, <3 test3.sav>, <4 test4.sav>, <5 test5.sav>, <6 NMR-spectrum.sav>, <7 test7.sav>,
-        <8 test8.sav>, <9 Master-MIXED.sav>, <12 p96.json>, <22 saved-hybrid.json>;
-case 'saved 12/p96.json hybrid', ['12/'], ('fit', 'p96.json', '--hybrid', '--no-plot', $fm, '--save-to=r.json');
+        <8 test8.sav>, <9 Master-MIXED.sav>, <12 p12.json>, <22 saved-hybrid.json>;
+case 'saved 12/p12.json hybrid', ['12/'], ('fit', 'p12.json', '--hybrid', '--no-plot', $fm, '--save-to=r.json');
 case "convert $_[0]/$_[1]", ["$_[0]/"], ('convert', $_[1], 'r.json', '--work-folder=wc'), ('convert', 'r.json', 'r.sav', '--work-folder=wc')
     for <1 test1.sav>, <7 test7.sav>, <9 Master-MIXED.sav>;
 case 'Stelar sef',        ['26/'], ('create', 'R1(f,a:1e9,tau:1e-7)=BPP(f,a,tau)', 'p96.sef', '--R1', '--save-to=c.json');
 
 # inverse Laplace
-case 'inverse Laplace',   ['decay.dat'], ('inverse-laplace', 'decay.dat', '--lambda=0.01', '--min-time=1e-3', '--max-time=10');
-case "inverse Laplace $_", ['decay.dat'], ('inverse-laplace', 'decay.dat', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', "--penalty=$_") for <slope upen>;
-case 'inverse Laplace recovery', ['decay.dat'], ('inverse-laplace', 'decay.dat', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', '--recovery=auto', '--baseline');
-case 'inverse Laplace blocks', ['blocks.dat'], ('inverse-laplace', 'blocks.dat', '--list-blocks'), ('inverse-laplace', '--protocol-version');
-case 'inverse Laplace plots', ['decay.dat'], ('inverse-laplace', 'decay.dat', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', '--plot-dir=ilp');
+case 'inverse Laplace',   ['decay.dat'], ('inverse-laplace', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', 'decay.dat');
+case "inverse Laplace $_", ['decay.dat'], ('inverse-laplace', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', "--penalty=$_", 'decay.dat') for <slope upen>;
+case 'inverse Laplace recovery', ['decay.dat'], ('inverse-laplace', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', '--recovery=auto', '--baseline', 'decay.dat');
+case 'inverse Laplace blocks', ['blocks.dat'], ('inverse-laplace', '--list-blocks', 'blocks.dat'), ('inverse-laplace', '--protocol-version');
+case 'inverse Laplace plots', ['decay.dat'], ('inverse-laplace', '--lambda=0.01', '--min-time=1e-3', '--max-time=10', '--plot-dir=ilp', 'decay.dat');
 
 # what it knows
 case 'list',              [], ('list',), ('list', 'models');
@@ -156,6 +160,7 @@ case 'help model',        [], ('help', 'BPP'), ('help', 'BPP', 'nokey'), ('help'
 # laid out by each interpreter's own Pod formatter: that both print it
 case 'man',               [], ('man',), ('man', '--man'), :loose;
 case 'usage',             [], ('--help',);
+case 'saved 12/p12.json individual', ['12/'], ('fit', 'p12.json', '--individual', '--no-plot', $fm, '--save-to=r.json');
 
 # ---- running and comparing ----------------------------------------------------
 # Where each program's files are: this tree, its siblings (C, etc, bin) and
@@ -175,8 +180,12 @@ sub plain(Str $text is copy, Str $who, IO::Path $dir --> Str) {
     my @printed = $text.lines.map({
         .contains('onefite') ?? .subst(/ \S* [ 'onefite-rakupp' | 'bin/onefite' | 'onefite-raku++' ] >> /, 'onefite', :g) !! $_
     });
-    my $synopsis = / ^ \h+ 'onefite ' /;
     my $usage = @printed.first(* eq 'Usage:', :k);
+    if $usage.defined {
+        @printed[$_] .= subst(/ ^ (\h+) [ 'ROOT/' | '/' ] \S+ (\h+) /, { ~$0 ~ 'onefite' ~ ~$1 })
+            for $usage ^.. @printed.end;
+    }
+    my $synopsis = / ^ \h+ 'onefite ' /;
     my $last-synopsis = @printed.first(* ~~ $synopsis, :k, :end);
     # each interpreter writes a usage's descriptions of arguments and options
     # itself. A description can also continue on a line between two synopses.
@@ -300,29 +309,240 @@ sub said(Str $text, $who, $dir, :$inversion) {
     $t ~~ / ^^ \s* '"' \N+ '",' $$ / ?? $t.lines.map(*.subst(/ ',' $ /, '')).sort.join("\n") !! $t
 }
 
-sub run-case(%c, $who, IO::Path $dir) {
-    $dir.mkdir;
-    for %c<files>.list -> $f {
-        if $f.ends-with('/') { run 'cp', '-R', "$t/$f.", ~$dir }
-        else { $dir.add($f).spurt(%data{$f}) }
+sub run-case(%c, @who, %dirs) {
+    for %dirs.values -> $dir {
+        $dir.mkdir;
+        for %c<files>.list -> $f {
+            if $f.ends-with('/') { run 'cp', '-R', "$t/$f.", ~$dir }
+            else { $dir.add($f).spurt(%data{$f}) }
+        }
     }
-    my @said;
-    for %c<commands>.list -> @args {
-        my $n = +@said;
-        my ($o, $e) = ("$dir.out$n", "$dir.err$n");
-        my $started = now;
-        my $p = run 'timeout', '300', |%prog{$who}, |@args, :cwd(~$dir), env => env-of($who),
-            :in(open('/dev/null')), :out(open($o, :w)), :err(open($e, :w));
-        my $seconds = now - $started;
-        my $out = said(slurp($o, :enc<utf8-c8>), $who, $dir, :inversion(@args[0] eq 'inverse-laplace'));
-        @said.push: %( exit => $p.exitcode, :$seconds, :$out, err => plain(slurp($e, :enc<utf8-c8>), $who, $dir) );
+    my %said = @who.map({ $_ => [] });
+    my $stdin = open '/dev/null';
+    LEAVE $stdin.close if $stdin;
+    for %c<commands>.kv -> $n, @args {
+        # Iterate the command list here. Only the child processes run in
+        # parallel, and each command finishes before the next uses its files.
+        my @jobs = @who.map(-> $who {
+            my $dir = %dirs{$who};
+            my @command = $who eq 'go' && @args[0] eq 'man' && (@args[1] // '') eq '--man' ?? <man --raku> !! @args;
+            my ($o, $e) = ("$dir.out$n", "$dir.err$n");
+            my ($out, $err) = open($o, :w), open($e, :w);
+            my $p = Proc::Async.new('timeout', '300', |%prog{$who}, |@command);
+            $p.bind-stdin($stdin);
+            $p.bind-stdout($out);
+            $p.bind-stderr($err);
+            my $started = now;
+            my $done = $p.start(:cwd(~$dir), :ENV(env-of($who))).then(-> $finished {
+                LEAVE { $out.close; $err.close }
+                my $result = $finished.result;
+                my $exit = $result.signal ?? 128 + $result.signal !! $result.exitcode;
+                %( :$exit, seconds => now - $started )
+            });
+            %( :$who, :$dir, :$o, :$e, :$done )
+        }).eager;
+        await Promise.allof(@jobs.map(*<done>));
+        for @jobs -> %job {
+            my %run = await %job<done>;
+            my ($who, $dir) = %job<who dir>;
+            my $stdout = slurp(%job<o>, :enc<utf8-c8>);
+            %said{$who}.push: %( |%run, :$stdout,
+                out => said($stdout, $who, $dir, :inversion(@args[0] eq 'inverse-laplace')),
+                err => plain(slurp(%job<e>, :enc<utf8-c8>), $who, $dir) );
+        }
     }
-    @said
+    %said
 }
 
-sub compare(%c, $i) {
-    my %dir = <raku rakupp>.map({ $_ => $tmp.add(sprintf('%03d', $i)).add($_).add('w') });
-    my %said = <raku rakupp>.map({ $_ => run-case(%c, $_, %dir{$_}) });
+# Common CLI results can be compared across all engines. The rest of the
+# cases still check the files and output from both builds of the Raku CLI.
+my %shared-fit-type =
+    'fit' => 'Individual',
+    'fit all methods' => 'Individual',
+    'fit two files' => 'Individual',
+    'fit fixed, limits' => 'Individual',
+    'fit blocks' => 'Individual',
+    'fit global' => 'Global',
+    'fit hybrid' => 'Hybrid',
+    'fit two exponentials' => 'Individual',
+    'fit selected' => 'Individual',
+    'fit data labels, tags' => 'Individual',
+    'fit reduced chi2, R2' => 'Individual',
+    'fit remove outliers' => 'Individual',
+    'fit fit-if, plot-if' => 'Individual',
+    'fit errors 0.1' => 'Individual',
+    'fit errors 5%' => 'Individual',
+    'fit errors avg' => 'Individual',
+    'fit errors std' => 'Individual',
+    'fit no errors' => 'Individual',
+    'fit gfilt, num' => 'Individual',
+    'fit print-cols' => 'Individual',
+    'fit one worker' => 'Individual',
+    'fit library model' => 'Individual',
+    'fit alias' => 'Individual',
+    'fit packaged alias 2exp' => 'Individual',
+    'fit plots' => 'Individual',
+    'create, fit' => 'Individual',
+    'random' => 'Individual',
+    'refit, plot, convert' => 'Individual',
+    'saved 1/test1.sav' => 'Global',
+    'saved 2/test2.sav' => 'Global',
+    'saved 3/test3.sav' => 'Global',
+    'saved 4/test4.sav' => 'Global',
+    'saved 5/test5.sav' => 'Individual',
+    'saved 6/NMR-spectrum.sav' => 'Global',
+    'saved 7/test7.sav' => 'Individual',
+    'saved 8/test8.sav' => 'Global',
+    'saved 9/Master-MIXED.sav' => 'Global',
+    'saved 12/p12.json' => 'Global',
+    'saved 22/saved-hybrid.json' => 'Hybrid',
+    'saved 12/p12.json individual' => 'Individual',
+    'saved 12/p12.json hybrid' => 'Hybrid';
+
+# The Go CLI writes its archive beside its engine, and its unknown-command
+# exit status differs. Keep those two cases in the Raku/Rakupp comparison.
+my %portable-go = set(
+    'fit saved .sav', 'fit quiet', 'fit aux code', 'fit zip, work folder',
+    'error: no such file', 'error: empty data', 'error: does not compile',
+    'error: work name', 'error: unknown option', 'create .sav',
+    'batch', 'batch jobs file', 'Stelar sef', 'list', 'list aliases',
+    'help model', 'man', 'usage',
+);
+sub checks-go(%c) {
+    my $name = %c<name>;
+    $go && ((%shared-fit-type{$name}:exists) || %portable-go{$name}
+        || $name.starts-with('convert ') || $name.starts-with('inverse Laplace'))
+}
+
+sub portable-settings(IO::Path $file) {
+    return Nil unless $file.f;
+    my %j = $file.extension eq 'json' ?? from-json($file.slurp) !! %(
+        $file.lines.grep(*.contains('=')).map({
+            my ($k, $v) = .split('=', 2);
+            $k => $v.subst(/ [ '%' <xdigit> ** 2 ]+ /,
+                { Blob.new(.Str.comb(3).map({ :16(.substr(1)) })).decode('utf8-c8') }, :g)
+        })
+    );
+    # These fields carry the model, starting parameters and embedded data in
+    # either format. Compiler logs and the serialized parameter table vary.
+    %j.keys.grep({ $_ eq any(<Dados Function Parameters FitType FitMethods SimulFitOutput>)
+        || $_ ~~ /^ [ F | Pval | Pmin | Pmax ] \d+ $/ }).sort.map({ "$_={%j{$_}}" }).join("\n")
+}
+
+sub portable-batch(IO::Path $dir) {
+    my $batch = $dir.dir.first(*.basename.starts-with('batch-')) // return Nil;
+    my $file = $batch.add('batch.json');
+    return Nil unless $file.f;
+    my %j = from-json($file.slurp);
+    my @fits = %j<fits>.map({ .<name state exit chi2>.join(',') });
+    @fits == 2 ?? (%j<state>, %j<jobs>, |@fits).join("\n") !! Nil
+}
+
+sub portable-output(%c, %dir, %said) {
+    my @wrong;
+    my @a = %said<raku>.list;
+    my @b = %said<go>.list;
+    for @a Z @b -> (%a, %b) {
+        @wrong.push: "exit %b<exit>, expected %a<exit>: {%b<err>.lines.tail // ''}"
+            if %b<exit> != %a<exit>;
+    }
+    return @wrong if @wrong;
+
+    my ($a, $b) = %dir<raku go>;
+    my $name = %c<name>;
+    my @settings = do given $name {
+        when 'fit saved .sav' { 'r.sav', }
+        when 'create .sav' { 'c.sav', }
+        when 'create, fit' | 'Stelar sef' { 'c.json', }
+        when 'refit, plot, convert' { <v.json v.sav> }
+        when /^ 'convert ' / { <r.json r.sav> }
+        default { () }
+    };
+    for @settings -> $file {
+        my ($x, $y) = ($a, $b).map({ portable-settings(.add($file)) });
+        @wrong.push: "$file: saved model, parameters or data differ" unless $x && $y && same($x, $y);
+    }
+
+    given $name {
+        when 'batch' | 'batch jobs file' {
+            my ($x, $y) = ($a, $b).map(&portable-batch);
+            @wrong.push: 'batch job names, status or chi2 differ' unless $x && $y && same($x, $y);
+        }
+        when 'fit quiet' | 'error: unknown option' | 'fit zip, work folder' {
+            my ($x, $y) = (@a[0], @b[0]).map({ .<out>.lines.grep(*.contains(',')).join("\n") });
+            @wrong.push: 'CLI fit results differ' unless $x && $y && same($x, $y);
+            @wrong.push: 'missing unknown-option diagnostic' if $name eq 'error: unknown option' && !@b[0]<err>.contains('--nosuch');
+        }
+        when 'fit aux code' | 'error: does not compile' {
+            my $symbol = $name eq 'fit aux code' ?? 'twice' !! 'nosuchfunction';
+            my $log = $b.add('ofe-tmp/compile.log');
+            @wrong.push: "compile failure did not identify $symbol" unless $log.f && $log.slurp.contains($symbol);
+        }
+        when 'error: no such file' | 'error: work name' | 'error: empty data' {
+            my $message = $name eq 'error: no such file' ?? 'none.dat' !!
+                $name eq 'error: work name' ?? 'must name a folder inside' !! 'the fit program failed';
+            @wrong.push: "expected diagnostic containing '$message'" unless @b[0]<err>.contains($message);
+        }
+        when /^ 'inverse Laplace' / {
+            for @a Z @b -> (%x, %y) {
+                my ($rx, $ry) = (%x, %y).map({ from-json(.<stdout>.trim) });
+                if $rx ~~ Associative && $ry ~~ Associative {
+                    $rx<engine>:delete;
+                    $ry<engine>:delete;
+                }
+                @wrong.push: 'inverse Laplace results differ'
+                    unless $rx.defined && $ry.defined && same(canon($rx, 'raku', $a), canon($ry, 'go', $b));
+            }
+        }
+        when 'list' | 'list aliases' | 'help model' {
+            for @a Z @b -> (%x, %y) {
+                my @text = (%x, %y).map(*<stdout>);
+                if @text[0].contains('{') && @text[1].contains('{') {
+                    my ($x, $y) = @text.map({
+                        # The bare Raku list prints the model catalog followed
+                        # by a second object with aliases.
+                        my $object = .substr(.index('{'));
+                        my $end = $object.index("\n}");
+                        from-json($end.defined ?? $object.substr(0, $end + 2) !! $object)
+                    });
+                    my @keys = $name eq 'list' ?? ('BPP',) !! $name eq 'list aliases' ?? <line2 2exp> !!
+                        ($x<error>:exists) ?? ('error',) !! <function parameters>;
+                    for @keys -> $key {
+                        @wrong.push: "catalog field '$key' differs"
+                            unless ($x{$key}:exists) && ($y{$key}:exists) && $x{$key} eqv $y{$key};
+                    }
+                }
+                else {
+                    @wrong.push: 'missing-model-key diagnostic differs' unless @text.all.contains('nokey');
+                }
+            }
+        }
+        when 'man' | 'usage' {
+            for @b.kv -> $i, %run {
+                my $text = %run<stdout> ~ %run<err>;
+                if $name eq 'man' {
+                    # mandoc and groff can mark bold headings with
+                    # backspace overstrikes or ANSI font escapes.
+                    $text .= subst(/ \x[1b] '[' <[0..9;:]> * 'm' /, '', :g);
+                    $text .= subst(/ \N \x[08] /, '', :g);
+                }
+                my @headings = $name eq 'man' ?? <SYNOPSIS DESCRIPTION> !! <Usage fit convert>;
+                @wrong.push: "missing headings from {%c<commands>[$i].join(' ')}"
+                    unless $text.contains(@headings.all);
+            }
+        }
+    }
+
+    my %plot-files = 'fit plots' => <ofe-tmp/All.pdf ofe-tmp/fit-curves-1.pdf ofe-tmp/fit-curves-2.pdf>,
+        'fit remove outliers' => <ofe-tmp/fit-curves-1ro.pdf>, 'fit zip, work folder' => <w/z.zip w/z/All.pdf>,
+        'refit, plot, convert' => <r.zip r/All.pdf>;
+    for (%plot-files{$name} // ()).list -> $file {
+        @wrong.push: "missing or empty $file" unless $b.add($file).f && $b.add($file).s;
+    }
+    @wrong
+}
+
+sub raku-differences(%c, %dir, %said) {
     my @wrong;
     for ^%c<commands> -> $n {
         my ($a, $b) = %said<raku>[$n], %said<rakupp>[$n];
@@ -351,35 +571,99 @@ sub compare(%c, $i) {
         $numbers++;
         @wrong.push: "$f, " ~ first-difference($a, $b // '') unless same($a, $b // '');
     }
-    my $timings = sprintf ', OFE-Raku %.2f s, OFE-Rakupp %.2f s',
-        %said<raku>.map(*<seconds>).sum, %said<rakupp>.map(*<seconds>).sum;
-    %( :@wrong, :$numbers, :$timings, codes => %said<raku>.map(*<exit>).join(',') )
+    %( :@wrong, :$numbers )
+}
+
+sub compare(%c, $i) {
+    my $compare-go = checks-go(%c);
+    my @who = 'raku', |('rakupp' if $bin), |('go' if $compare-go);
+    my $case-dir = $tmp.add(sprintf('%03d', $i));
+    LEAVE { run 'rm', '-rf', '--', ~$case-dir if $case-dir.d && !%*ENV<ONEFITE_PARITY_KEEP> }
+    my %dir = @who.map({ $_ => $case-dir.add($_).add('w') });
+    my %said = run-case(%c, @who, %dir);
+    my %comparison = $bin ?? raku-differences(%c, %dir, %said) !! %( wrong => [], numbers => 0 );
+    my @wrong = %comparison<wrong>.list;
+    my %reference;
+    if (%shared-fit-type{%c<name>}:exists) {
+        %reference = (try result(%dir<raku>.add('r.json'))) // %();
+    }
+    if %c<name> eq 'fit' && %reference && !@wrong {
+        %reference<saved> = %dir<raku>.add('r.json').slurp(:bin);
+    }
+    if $compare-go {
+        @wrong.append: portable-output(%c, %dir, %said).map({ "OFE-Go: $_" });
+    }
+    if $compare-go && (%shared-fit-type{%c<name>}:exists) {
+        my $expected = %shared-fit-type{%c<name>};
+        for @who -> $who {
+            my $title = %titles{$who};
+            my %fit = $who eq 'raku' ?? %reference !! ((try result(%dir{$who}.add('r.json'))) // %());
+            unless %fit<par> && %fit<chi2> {
+                @wrong.push: "$title returned no saved fit result";
+                next;
+            }
+            @wrong.push: "$title: FitType %fit<type>, expected $expected" unless %fit<type> eq $expected;
+            if $who eq 'go' && %reference<par> && %reference<chi2> {
+                @wrong.append: differs(%reference, %fit).map({ "OFE-Go: $_" });
+                for <methods columns rows num selected-cols> -> $key {
+                    my $expected = (%reference{$key} // '').Str;
+                    my $actual = (%fit{$key} // '').Str;
+                    @wrong.push: "OFE-Go: saved fit $key differs ($expected / $actual)"
+                        unless same($expected, $actual);
+                }
+            }
+        }
+    }
+    if $compare-go && %c<name> eq 'refit, plot, convert' {
+        for <s.json g.json i.json o.json e.json v.json> -> $file {
+            my %a = (try result(%dir<raku>.add($file))) // %();
+            my %b = (try result(%dir<go>.add($file))) // %();
+            @wrong.append: %a<par> && %b<par>
+                ?? differs(%a, %b).map({ "OFE-Go $file: $_" })
+                !! ("OFE-Go: missing comparable fit in $file",);
+        }
+    }
+    my $timings = @who.map({ sprintf '%s %.2f s', %titles{$_}, %said{$_}.map(*<seconds>).sum }).join(' | ');
+    %( :@wrong, :%reference, numbers => %comparison<numbers>, :$timings, codes => %said<raku>.map(*<exit>).join(',') )
 }
 
 # each program once alone first: Rakudo compiles its modules a single time
-my %v = <raku rakupp>.map(-> $w { $w => run(|%prog{$w}, '--version', :out, :err, env => env-of($w)).out.slurp(:close).lines.first(/version/) // '?' });
+my %v = ('raku', |('rakupp' if $bin)).map(-> $w { $w => run(|%prog{$w}, '--version', :out, :err, env => env-of($w)).out.slurp(:close).lines.first(/version/) // '?' });
 %version = %v.map({ .key => (.value ~~ / 'OneFit-Engine version: ' (\S+) / ?? ~$0 !! Nil) });
-diag "onefite-raku:   %v<raku> ($tree)\nonefite-rakupp: %v<rakupp> ($bin)";
+unless %version<raku>.defined {
+    # The source CLI and its batch output use this same install metadata.
+    %version<raku> = from-json($tree.add('META6.json').slurp)<version>;
+    %v<raku> = "OneFit-Engine version: %version<raku> (source metadata)";
+}
+diag "onefite-raku:   %v<raku> ($tree)";
+diag "onefite-rakupp: %v<rakupp> ($bin)" if $bin;
+diag "onefite-go: $go" if $go;
+say '# Shared CLI rows time the available engines running concurrently.';
 
 my @only = (%*ENV<ONEFITE_PARITY> // '').split(',').grep({ .chars && $_ ne any('all', '1') });
 @cases .= grep({ my $n = .<name>; @only.first({ $n.contains($_) }) }) if @only;
-plan +@cases;
+@cases .= grep({ checks-go($_) }) unless $bin;
+skip 'no matching CLI cases with another engine available' unless @cases;
 
-# four at a time, each said as soon as those before it are done
-my @running;
-my $next = 0;
-sub start-one() {
-    my $i = $next++;
-    @running.push: start {
-        (try compare(@cases[$i], $i)) // %( wrong => ["the comparison itself failed: $!"], numbers => 0, codes => '' );
-    };
-}
-start-one() for ^min(4, $*KERNEL.cpu-cores, +@cases);
+# Run the engines together for one case before starting the next fixture.
+my %cli-results;
 for ^@cases -> $i {
-    my %r = await @running[$i];
-    start-one() if $next < @cases;
-    my $timings = %r<timings> // '';
-    ok !%r<wrong>, "@cases[$i]<name>: the same (exit %r<codes>, %r<numbers> files compared$timings)"
+    my %r = (try compare(@cases[$i], $i)) //
+        %( wrong => ["the comparison itself failed: {$!.gist}"], numbers => 0, codes => '' );
+    my $timings = %r<timings> ?? " | %r<timings>" !! '';
+    %cli-results{@cases[$i]<name>} = %r<reference> if %r<reference> && !%r<wrong>;
+    ok !%r<wrong>, "@cases[$i]<name>: the same (exit %r<codes>, %r<numbers> files compared)$timings"
         or diag %r<wrong>.head(6).join("\n") ~ (%r<wrong> > 6 ?? "\n... and {%r<wrong> - 6} more" !! '');
 }
 diag "$rounded numbers differ in their seventh digit or later" if $rounded;
+
+if @only {
+    my @compared = 'OFE-Raku', |('OFE-Rakupp' if $bin),
+        |('OFE-Go' if @cases.first({ checks-go($_) }));
+    say "# compared: {@compared.join(', ')}" if @cases && @compared > 1;
+}
+else {
+    say '# GUI, web services, and the Florence reference';
+    check-engine-interfaces($tree, $bin, $go, :%cli-results);
+}
+done-testing;

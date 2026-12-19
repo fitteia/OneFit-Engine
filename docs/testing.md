@@ -36,16 +36,19 @@ runs the same fits through OFE-Raku, OFE-Rakupp and OFE-Go and compares what
 they give; about 10 minutes. `onefite-rakupp test parity` and
 `onefite-go test parity` start the same comparison.
 
-- `t/45-rakupp-parity`: every data command of `onefite-rakupp` (fits of each
-  kind and their options, saved fits, batches, plots, `create`, `convert`,
-  `random`, inverse Laplace, errors) against this OFE-Raku: exit status, what
-  it prints, the files it leaves and the numbers in them.
-- `t/46-engines-parity`: a linear, individual, global, hybrid and
-  two-exponential fit and the Florence extension's reference fit, on the
-  command line of each engine, through OFE-GUI's `/api/run` and through the
-  Raku engines' web services: values, errors, chi2 and convergence status.
-  Then both web services side by side: their ports, and one stopping and
-  starting again while the other keeps answering.
+The suite produces one numbered stream. Compatible CLI cases run concurrently
+on the available engines, and each row shows the elapsed time for every engine
+used. The saved-fit fixtures include Hybrid, MIXED and Anedda p12 in Global,
+Hybrid and Individual modes. Raku and Rakupp compare detailed output and
+generated files. The Go comparisons cover
+the numerical fits, saved model data, batch job results, inverse Laplace
+results and shared CLI behavior. The archive test uses only Raku and Rakupp
+because Go writes history beside its engine installation. The unknown-command
+test also uses the two Raku engines because Go has a different exit status.
+
+The same run checks the Florence reference and compares GUI and web-service
+fits with the source CLI. It also checks that the two Raku services can run
+on distinct ports and restart independently.
 
 Each program is run by its full path, in a folder and home of the test's own:
 installed services, settings and fits are not touched. OFE-Raku is the
@@ -55,7 +58,7 @@ when OFE-Raku is the only engine (its known answers are still checked).
 
 `ONEFITE_TEST_BIN`, `ONEFITE_GO_BIN` and `ONEFITE_GUI_BIN` choose other
 programs than the installed ones, `ONEFITE_PARITY=hybrid,batch` only some of
-`t/45`'s cases, and `ONEFITE_PARITY_KEEP=1` keeps the folders.
+the matching CLI cases, and `ONEFITE_PARITY_KEEP=1` keeps the folders.
 
 ## Post-install tests
 

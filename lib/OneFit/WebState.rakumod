@@ -30,7 +30,15 @@ our sub port-free(Str $ip, Int $port --> Bool) is export {
     my $s = try IO::Socket::INET.new(:listen, :localhost($ip), :localport($port));
     return False without $s;
     $s.close;
-    True
+    # WSL 1 can bind a second listening socket on the same address.
+    # Check for an existing TCP listener after closing our own probe socket.
+    state $wsl1 = $*KERNEL.release.Str.lc.ends-with('-microsoft');
+    return True unless $wsl1;
+    my $host = $ip eq any('0.0.0.0', '*') ?? '127.0.0.1' !! $ip eq '::' ?? '::1' !! $ip;
+    my $connection = try IO::Socket::INET.new(:$host, :$port);
+    return True without $connection;
+    $connection.close;
+    False
 }
 
 # The port to serve on and, when it is not the one asked for, the warning.

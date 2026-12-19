@@ -2456,21 +2456,18 @@ multi MAIN ('test','parity') {
 		without $raku { note "onefite: test parity needs OFE-Raku (onefite-raku): the reference it compares with, and where the test is"; exit 2 }
 		$root = run(~$raku, 'path', '--src', :out).out.slurp(:close).lines.tail // '';
 	}
-	my @tests = <45-rakupp-parity 46-engines-parity>.map({ "$root/t/$_.rakutest" });
-	unless all(@tests).IO.f { note "onefite: the OFE-Raku in $root has no parity test: upgrade it (onefite-raku upgrade)"; exit 2 }
+	my $test = "$root/t/45-rakupp-parity.rakutest";
+	unless $test.IO.f { note "onefite: the OFE-Raku in $root has no parity test: upgrade it (onefite-raku upgrade)"; exit 2 }
 	my $raku = ofe-layout() eq 'package' ?? 'raku' !! $*EXECUTABLE.absolute;
 	$*OUT.out-buffer = False;   # each result as it comes
-	my $failed = 0;
 	my $others = False;
-	for @tests -> $t {
-		my $p = run $raku, "-I$root/lib", $t, :out, :%env;
-		for $p.out.lines {
-			.say;
-			$others = True if / '# compared:' /;
-		}
-		my $ = $p.out.close;   # sunk, a failed test's would end this here
-		$failed++ if $p.exitcode != 0;
+	my $p = run $raku, "-I$root/lib", $test, :out, :%env;
+	for $p.out.lines {
+		.say;
+		$others = True if / '# compared:' /;
 	}
+	my $ = $p.out.close;   # sunk, a failed test's would end this here
+	my $failed = $p.exitcode != 0 || $p.signal != 0;
 	say $failed ?? "===> parity: DIFFERENCES - see the lines starting with \"not ok\""
 		!! $others ?? "===> parity: the same results" !! "===> parity: nothing to compare with";
 	exit $failed ?? 1 !! $others ?? 0 !! 2;
@@ -2540,7 +2537,7 @@ multi MAIN ('fit',
 		# ./aliases.json resolve as for one fit)
 		my %env = %*ENV;
 		my @inc = $*REPO.repo-chain.grep(CompUnit::Repository::FileSystem).map(*.prefix.absolute);
-		%env<RAKULIB> = @inc.join(',') if @inc;
+		%env<RAKULIB> = (|@inc, |(%env<RAKULIB> // '').split(',').grep(*.chars)).unique.join(',') if @inc;
 		my $meta = "{ ofe-path() }/META6.json".IO;
 		run-parallel-fits(@jobs, opts => %o<opts>, save-to => %o<save-to>, zip-to => %o<zip-to>,
 			:$base, :$jobs, explicit-workers => so(%_<workers>:exists || (%_<parallel>:exists && !%_<parallel>)),

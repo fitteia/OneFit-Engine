@@ -5,7 +5,7 @@ set -euo pipefail
 work=${1:?usage: build-compiler.sh WORK_DIRECTORY INSTALL_PREFIX}
 prefix=${2:?usage: build-compiler.sh WORK_DIRECTORY INSTALL_PREFIX}
 repository=https://github.com/fitteia/rakupp.git
-revision=60fe31b7e904a27397879da781527033e890f098
+revision=ee451896008666ed17ea8f4e14c200d015592aad
 source="$work/rakupp-source"
 mkdir -p "$work"
 git init -q "$source"

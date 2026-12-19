@@ -114,6 +114,7 @@ t/10-stpfile.rakutest
 t/11-mixed.rakutest
 t/12-hybrid.rakutest
 t/12/p96.json
+t/12/p12.json
 t/13-sav.rakutest
 t/14-condition.rakutest
 t/15-build-manifest.rakutest
@@ -162,5 +163,7 @@ t/8/fit.out
 t/8/test8.sav
 t/9/Master-MIXED.sav
 t/9/res.txt
+t/lib/EngineParity.rakumod
+t/lib/FitParity.rakumod
 t/lib/OneFiteTest.rakumod
 test-ofe-in-docker-sandbox.sh
