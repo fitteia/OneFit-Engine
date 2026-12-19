@@ -161,7 +161,11 @@ jobs:
               ln -s "$file" "$reference/lib/${file##*/}"
             fi
           done
-          cp -R "$engine/etc/." "$reference/etc/"
+          for file in engine.json engine.mk extensions.mk; do
+            if [[ -f $engine/etc/$file ]]; then
+              cp "$engine/etc/$file" "$reference/etc/$file"
+            fi
+          done
 
           export PATH="$(brew --prefix coreutils)/libexec/gnubin:$engine/bin:$PATH"
           export ONEFITE_PARITY=all OFE_PATH="$brew_prefix/var/onefite-go"
