@@ -143,8 +143,11 @@ jobs:
 
           zef_source="$RUNNER_TEMP/zef-source"
           git clone --quiet --depth 1 --branch v1.1.4 https://github.com/ugexe/zef.git "$zef_source"
-          raku "-I$zef_source" "$zef_source/bin/zef" install --/test --to=home \
+          raku "-I$zef_source" "$zef_source/bin/zef" install --/test --to=site \
             Cro::HTTP::Router Pod::To::Man
+          mkdir "$RUNNER_TEMP/ofe-isolated-home"
+          HOME="$RUNNER_TEMP/ofe-isolated-home" RAKULIB= \
+            raku -e 'use JSON::Fast; use Cro::HTTP::Router; use Pod::To::Man'
 
           brew_prefix=$(brew --prefix)
           engine="$brew_prefix/var/onefite-rakupp"
