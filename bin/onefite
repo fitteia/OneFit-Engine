@@ -447,6 +447,7 @@ result back as C<application/octet-stream>.
 
 =begin code :lang<bash>
 onefite test list
+onefite test parity
 onefite test [TEST ...] [--verbose|-v] [-d|--systemd-daemon] [-p|--post-install]
 =end code
 
@@ -464,6 +465,9 @@ otherwise, if a background service process is found (C<onefite service
 PID>), it curls that instead; if neither is running, the HTTP check is
 skipped with a note that the service is off, and only the command-line check
 runs.
+
+C<test parity> compares installed engines. With OFE-Go and OFEpp,
+it can check shared fits without an OFE-Raku installation.
 
 =head2 upgrade (update)
 
@@ -2450,14 +2454,21 @@ multi MAIN ('test','list') {
 
 #| Run the same fits through onefite-raku, onefite-rakupp and onefite-go (those installed) and compare the results; about 10 minutes
 multi MAIN ('test','parity') {
-	# the comparison is OFE-Raku's: from the package, its onefite-raku runs it
+	# Keep the full source matrix when OFE-Raku is installed.
 	my $root = ofe-path();
 	my %env = %*ENV;
 	%env<ONEFITE_PARITY> //= 'all';
 	if ofe-layout() eq 'package' {
 		%env<ONEFITE_TEST_BIN> = $*EXECUTABLE.absolute;
 		my $raku = (|$*SPEC.path, '/usr/local/bin').map({ .IO.add('onefite-raku') }).first({ .f && .x });
-		without $raku { note "onefite: test parity needs OFE-Raku (onefite-raku): the reference it compares with, and where the test is"; exit 2 }
+		without $raku {
+			my @go-paths = (|$*SPEC.path.map({ .IO.add('onefite-go') }), '/opt/onefite-go/bin/onefite'.IO);
+			@go-paths = %env<ONEFITE_GO_BIN>.IO if %env<ONEFITE_GO_BIN>;
+			my $go = @go-paths.first({ .f && .x });
+			unless $go { note "onefite: test parity needs a second engine: install OFE-Go or OFE-Raku"; exit 2 }
+			my $pair = run ~$go.absolute, 'test', 'parity', "--ofepp={$*EXECUTABLE.absolute}", "--ofepp-root=$root";
+			exit ($pair.signal ?? 1 !! $pair.exitcode);
+		}
 		$root = run(~$raku, 'path', '--src', :out).out.slurp(:close).lines.tail // '';
 	}
 	my $test = "$root/t/45-rakupp-parity.rakutest";

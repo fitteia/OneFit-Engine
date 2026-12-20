@@ -38,12 +38,16 @@ Selected tests run concurrently and write combined diagnostics to
 onefite-raku test parity
 ```
 
-runs the same fits through OFE-Raku, OFE-Rakupp and OFE-Go and compares what
-they give; about 10 minutes. `onefite-rakupp test parity` and
-`onefite-go test parity` start the same comparison and require
-`onefite-raku` on PATH.
+runs the full comparison across the installed engines in about 10 minutes.
+`ofepp test parity` also starts the full comparison if `onefite-raku` is
+available. On a system with just OFE-Go and OFEpp, either
+`ofepp test parity` or `onefite-go test parity` runs the installed pair
+directly. The two-engine check covers a linear fit and saved Anedda p12
+Global, Hybrid, and Individual fits. It compares fitted parameters,
+uncertainties, chi-squared and MINUIT status, and prints both elapsed times
+for every case.
 
-The suite produces one numbered stream. Compatible CLI cases run concurrently
+The full suite produces one numbered stream. Compatible CLI cases run concurrently
 on the available engines, and each row shows the elapsed time for every engine
 used. The saved-fit fixtures include Hybrid, MIXED and Anedda p12 in Global,
 Hybrid and Individual modes. Raku and Rakupp compare detailed output and
