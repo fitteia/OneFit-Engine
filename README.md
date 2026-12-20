@@ -8,6 +8,9 @@ plots and portable JSON/SAV fit descriptions, and is intended to run in a VM
 or container - locally or remotely - so fitteia's fitting core can be
 embedded in user-defined environments and behind custom front-ends.
 
+Created and maintained by Pedro Sebastião, with development assistance from Claude and Codex.
+The earliest documented assistance dates to 16 August 2026 for Claude and 21 August 2026 for Codex.
+
 <!--
 The project version is in `META6.json` (`onefite --version` prints it). The repository is distributed
 under the [Artistic License 2.0](LICENSE).
