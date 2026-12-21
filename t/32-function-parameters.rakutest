@@ -11,7 +11,7 @@ use OneFit::Path; set-ofe-path(OFE-PATH); # this tree, for the library
 # refused, as OFE-Go refuses them; a model that does not parse is an error
 # that says why, not a crash inside parse-me.
 
-plan 15;
+plan 18;
 
 sub parsed(Str $f) { OneFit::Engine::Grammars::Function.parse-me($f) }
 
@@ -36,6 +36,11 @@ is (%r<Ymin>, %r<Ymax>, %r<Xmin>, %r<Xmax>, %r<Pval0>).join(' '), '0 10 0 5 1', 
 %r = parsed('Mz[-1.5<1.5](t[1e-3<10],a,b,c=1[0.5<1],T11:0.05[0<4],T12:0.01[0<4])=a\+b*c*exp(-t/T11)\+b*(1-c)*exp(-t/T12)');
 is %r<Parameters>, 'a,b,c,T11,T12', 'the documented two-exponential model';
 is (%r<Pval2>, %r<F2>, %r<Pval3>, %r<Pmax3>).join(' '), '1 Fix 0.05 4', '... c fixed at 1, T11 from 0.05 up to 4';
+
+%r = parsed('y(x,a:.5[-.1<1.5],b=-.25e1)=a+b*x');
+is (%r<Pval0>, %r<Pmin0>, %r<Pmax0>, %r<F0>).join(' '), '.5 -.1 1.5 Free', 'a:.5[-.1<1.5]: numbers starting with the point';
+is (%r<Pval1>, %r<F1>).join(' '), '-.25e1 Fix', '... and b=-.25e1';
+throws-like { parsed('y(x,a:.)=a*x') }, Exception, message => /'cannot read the model function'/, 'refused: a point without digits';
 
 for 'y(x,a[0<10]:2,b)=a+b*x', 'y(x,a[0<10] :2,b)=a+b*x', 'y(x,a[0<10]=2,b)=a+b*x', 'y(x,b,a[0<10]:2)=a+b*x' -> $f {
     throws-like { parsed($f) }, Exception, message => /'cannot read the model function'/, "refused: $f";

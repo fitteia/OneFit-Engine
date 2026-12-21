@@ -46,6 +46,12 @@ grammar Log is Number {
 }
 
 grammar Function is Number {
+    # in a model a number may also start with the point (.5), as OFE-Go reads it
+    token number {
+	<[+-]>?
+	[ [ 0 | <[1..9]><[0..9]>* ]+ [ '.' <[0..9]>* ]? | '.' <[0..9]>+ ]
+	[ <[eE]> <[+-]>? <[0..9]>+ ]?
+    }
     token TOP           { <Y> \h* '(' <X> ','? <pars>? ')' \h* <range>? \h* '=' \h* <expression> \h* }
     token  Y            { <.ws> <par> <.ws> }
     token  X            { <.ws> <par> <.ws> }
