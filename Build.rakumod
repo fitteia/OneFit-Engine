@@ -5,8 +5,10 @@ class Build {
     >;
     # INSTALL permits --/plot-go and falls back to Grace if its download
     # fails. Record plot-go when present without making either path fail
-    # strict validation of the native fitting engine.
-    my constant @KNOWN-TOOLS = (|@REQUIRED-TOOLS, 'plot-go');
+    # strict validation of the native fitting engine. pcop-orig (the
+    # original pcop, kept next to pcop 2) comes with OFE-C releases after
+    # 6.1.2: recorded when there, not required.
+    my constant @KNOWN-TOOLS = (|@REQUIRED-TOOLS, 'pcop-orig', 'plot-go');
     my constant @REQUIRED-NATIVE = (
         'lib/libminuit.a',
         'lib/libuserlib.a',

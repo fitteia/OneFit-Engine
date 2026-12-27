@@ -12,4 +12,5 @@ bin/epstopdf
 bin/fft
 bin/gfilt
 bin/pcop
+bin/pcop-orig
 bin/pdf2mp4

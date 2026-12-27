@@ -570,7 +570,7 @@ sub install-extensions (:$root, :$git, :$enable-extensions = '', :$extension = '
 sub local-tools () {
 	my $makefile = "$*CWD/../C/core/onefit-3.1/makefile".IO;
 	my @binaries = $makefile.e ?? $makefile.lines.grep(/install <ws> cop/).words !! <install fft cop gfilt ccat afactors-xyz $(BINDIR)>;
-	@binaries.splice(1,@binaries.elems-2).push('pcop', 'epstopdf', 'plot-go')
+	@binaries.splice(1,@binaries.elems-2).push('pcop', 'pcop-orig', 'epstopdf', 'plot-go')
 }
 
 # /usr/local/bin/onefite stays with the engine installed first: it is this

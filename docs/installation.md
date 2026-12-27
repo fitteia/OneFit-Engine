@@ -31,7 +31,7 @@ environment - this page covers what every mode has in common.
 ### Where the commands go
 
 A site installation writes OneFit's tools (`cop`, `fft`, `gfilt`, `ccat`,
-`afactors-xyz`, `pcop`, `epstopdf`, `plot-go`) into `/usr/local/bin`, with
+`afactors-xyz`, `pcop`, `pcop-orig`, `epstopdf`, `plot-go`) into `/usr/local/bin`, with
 links to them in `--bindir`, so a sandboxed run that sees `/usr/local` but not
 your home directory still finds them. It links `/usr/local/bin/onefite-raku`
 and its short name `ofe` (unless another program has that name) to the engine, and `/usr/local/bin/onefite` too unless another engine has it:
