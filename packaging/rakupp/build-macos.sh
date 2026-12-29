@@ -25,7 +25,7 @@ if [[ ${OFE_RAKUPP_CANDIDATE:-0} != 1 ]]; then
 fi
 
 recipe="$source_tree/packaging/rakupp"
-plot_version=1.2.0
+plot_version=1.2.2
 if ! grep -Fxq "our constant PLOT-GO-VERSION = 'v$plot_version';" "$source_tree/INSTALL"; then
     printf 'The macOS plot-go pin differs from the release.\n' >&2
     exit 1
@@ -155,7 +155,7 @@ lipo "$stage/bin/onefite-rakupp" -verify_arch arm64
 } > "$stage/build-info.txt"
 
 plot_archive="plot-go-$plot_version-darwin-arm64.zip"
-download "$work/$plot_archive" f13e43486fd59c66cf3d939fb89d3402cd57393438628feef3da48c072455368 \
+download "$work/$plot_archive" f68d7b22d01a1d817e4fe8959f01b452790410bfdb2e87f44e64b7a70b0869f7 \
     "https://github.com/fitteia/OneFit-Engine-plot/releases/download/v$plot_version/$plot_archive"
 unzip -q "$work/$plot_archive" -d "$work/plot-go"
 plot_dir="$work/plot-go/${plot_archive%.zip}"

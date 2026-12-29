@@ -31,14 +31,14 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 target=/opt/onefite-rakupp
 arch=$(dpkg --print-architecture)
-plot_version=1.2.0
+plot_version=1.2.2
 case "$arch" in
     arm64)
         plot_zip="plot-go-$plot_version-linux-arm64.zip"
-        plot_sha=18bd45c818f012e7ef85d57b7646b60d5d1332f6be4496029fbbed07f2909bd6 ;;
+        plot_sha=0cda4a78c6cde95a846e0ec656e76c640e9c50e7f7e890d67ce5eedac8b53c37 ;;
     amd64)
         plot_zip="plot-go-$plot_version-linux-amd64.zip"
-        plot_sha=cca8d71bf166bff4c601e97e3023d069ec5d5ae3c0dea6fe502b33d901652184 ;;
+        plot_sha=3a685809ce24c0eed18fa1bc07034d6560d4d6bbf6a33fbeda824b4bb48d6b1a ;;
     *) echo "Build on Debian 13 ARM64 or amd64 (this is $arch)" >&2; exit 1 ;;
 esac
 revision=$("${source_git[@]}" rev-parse --short=12 HEAD)
