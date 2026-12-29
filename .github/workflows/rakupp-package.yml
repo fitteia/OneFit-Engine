@@ -1,7 +1,7 @@
 name: OFE-Rakupp packages
 
-# Started by hand only (Actions -> Run workflow): GitHub Actions are
-# not used for tests or releases (RELEASING.md in OneFit-Engine-Releases).
+# Started by hand only (Actions -> Run workflow, on the tag): see
+# RELEASING.md in OneFit-Engine-Releases.
 on:
   workflow_dispatch:
 
